@@ -3,31 +3,32 @@
 extract_anchor_1n0.py  --  companion to cs2_betaeq_anchors.py  (read-only user of it)
 
 Prints the beta-equilibrium thermodynamic anchor (mu_B, eps, P) at 1.0 n_sat and
-neighbouring densities, on the SAME chi-EFT + beta-equilibrium curve that already
-defines the 0.5 n_sat reference point of your pipeline.  Use the value at 1.0 n0
-(or at the first in-range target-grid point) as the integration constant when the
+neighbouring densities, on the same chi-EFT + beta-equilibrium curve that
+defines the 0.5 n_sat reference point of the pipeline.  The value at 1.0 n0
+(or at the first in-range target-grid point) is the integration constant when the
 Annala C4 interpolation ensemble is reconstructed from its own grid start (1.0 n0)
 instead of from 0.5 n0.
 
-Why this is the right number
-----------------------------
-In cs2_betaeq_anchors.py the pressure and energy density come straight from
+Thermodynamic quantities
+------------------------
+In cs2_betaeq_anchors.py the pressure and energy density come from
 betaeq_thermo(..., full=True):
 
     eps = n * e_N + eps_lepton          (e_N includes the rest mass)
     P   = n * mu_B - eps                 (Euler relation)
 
-These are ABSOLUTE quantities -- there is no integration constant and no lower
-anchor involved -- so eps and P at 1.0 n0 are defined just as directly as at
-0.5 n0, and lie on exactly the same curve.  Your existing 0.5 reference is
-simply refpoint["mean"] = [mu_B, eps, P] evaluated at n_ref = 0.08 fm^-3.  This
-script evaluates the identical joint draw (same seed, same 'clean' mask, same
-reduction) at 1.0 n0 as well, so the anchor is guaranteed
-consistent with the 0.5 reference and with 'this work'.
+These are absolute quantities -- no integration constant and no lower anchor
+enter -- so eps and P at 1.0 n0 are defined in the same way as at 0.5 n0 and
+lie on the same curve.  The 0.5 n0 reference of the pipeline is
+refpoint["mean"] = [mu_B, eps, P] evaluated at n_ref = 0.08 fm^-3.  This
+script evaluates the same joint draw (same seed, same 'clean' mask, same
+reduction) at 1.0 n0 as well, so the anchor is consistent with the 0.5 n0
+reference.
 
-Self-check: the script reprints its own 0.5 n0 value and, if it can find your
-stored cs2_BETAEQ_Lambda-<L>_refpoint_mean.npy, compares against it.  If the
-0.5 row matches your stored eps_ref/P_ref, the 1.0 row is trustworthy too.
+Self-check: the script prints its own 0.5 n0 value and, if the stored
+cs2_BETAEQ_Lambda-<L>_refpoint_mean.npy is found, compares the two.  If the
+0.5 n0 row agrees with the stored eps_ref/P_ref, the run reproduces the stored
+reference, and the 1.0 n0 row belongs to the same curve.
 """
 
 import os
@@ -36,10 +37,10 @@ import argparse
 import numpy as np
 
 # --------------------------------------------------------------------------
-# Import the user's extraction module (read-only).  Importing it runs its
+# Import the extraction module (read-only).  Importing it runs its
 # legacy-stack compatibility shim and pulls in the nuclear_matter package
-# (with a sys.path fallback to the module's own folder), exactly as when the
-# original CLI runs.
+# (with a sys.path fallback to the module's own folder), as when
+# cs2_betaeq_anchors.py is run directly.
 # --------------------------------------------------------------------------
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -60,13 +61,13 @@ N0 = A.N_SAT  # 0.16 fm^-3
 
 # --------------------------------------------------------------------------
 def mean_thermo_curves(csv, Lambda, num_samp, seed):
-    """Reproduce the JOINT draw of extract_betaeq_anchor_cov and return the
+    """Reproduce the joint draw of extract_betaeq_anchor_cov and return the
     sample-mean (mu_B, eps, P) curves on the full density grid.
 
-    Every line here is copied from cs2_betaeq_anchors.extract_betaeq_anchor_cov
-    (the joint branch with full=True) and uses the SAME 'clean' mask that its
-    reference-point block uses, so the returned curves reproduce
-    refpoint['mean'] at any density -- including your stored 0.5 n0 value.
+    The steps are those of cs2_betaeq_anchors.extract_betaeq_anchor_cov
+    (the joint branch with full=True), with the same 'clean' mask as its
+    reference-point block, so the returned curves reproduce
+    refpoint['mean'] at any density, including the stored 0.5 n0 value.
     """
     gp = A.build_joint_gp(csv, Lambda=Lambda)
     n = gp["density_all"]

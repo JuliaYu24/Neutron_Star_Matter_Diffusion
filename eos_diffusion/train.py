@@ -28,15 +28,12 @@ def train(
     data_path:       str   = "../eos_training_curves/data",
     epochs:          int   = 100,
     batch_size:      int   = 256,
-    n_train_per_class: int = None,
-    n_val_per_class:   int = None,
     lr:              float = 1e-4,
     weight_decay:    float = 1e-4,
     grad_clip:       float = 1.0,
     ema_decay:       float = 0.9999,
     T:               int   = 1000,
     warmup_epochs:   int   = 2,
-    val_fraction:    float = 0.01,
     save_every:      int   = 25,
     use_amp:         bool  = True,
     checkpoint_dir:  str   = "checkpoints",
@@ -71,14 +68,6 @@ def train(
     use_scaler = use_amp and (amp_dtype == torch.float16)
     import glob
     import numpy as np
-    '''
-    def _load_split(split):
-        files = sorted(glob.glob(os.path.join(data_path, split, "*", "*_data.npy")))
-        if not files:
-            raise FileNotFoundError(f"No *_data.npy under {os.path.join(data_path, split)}")
-        arrs = [np.load(f) for f in files]                      # 10 class files
-        return torch.from_numpy(np.concatenate(arrs, axis=0)).float()
-    '''
     def _load_split(split, n_per_class=None):
         files = sorted(glob.glob(os.path.join(data_path, split, "*", "*_data.npy")))
         if not files:

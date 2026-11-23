@@ -1,6 +1,6 @@
 # Generative artificial intelligence for reconstructing neutron-star matter
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22982277.svg)](https://doi.org/10.5281/zenodo.22982277)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24480776.svg)](https://doi.org/10.5281/zenodo.24480776)
 
 Code for the paper *Generative artificial intelligence for reconstructing
 neutron-star matter* (J. Yu. Panteleeva, H. Alharazin, E. Epelbaum,
@@ -19,7 +19,7 @@ no retraining.
 
 ## Data availability
 
-The complete training and validation data (classes 1–13), all trained models with training logs, and the posterior samples from the paper are archived on Zenodo: [doi:10.5281/zenodo.22982277](https://doi.org/10.5281/zenodo.22982277) (CC-BY 4.0). Everything in the pipeline below can be reproduced from scratch, or downloaded there instead.
+The complete training and validation data (classes 1–13), all trained models with training logs, and the posterior samples from the paper are archived on Zenodo: [doi:10.5281/zenodo.24480776](https://doi.org/10.5281/zenodo.24480776) (CC-BY 4.0). Everything in the pipeline below can be reproduced from scratch, or downloaded there instead.
 
 ---
 
@@ -48,7 +48,7 @@ Typical install time on a normal desktop computer: **a few minutes** (dominated 
 
 The published posterior samples on Zenodo make the full analysis reproducible on a normal desktop computer without rerunning the expensive stages:
 
-1. Download `posteriors.zip` from [doi:10.5281/zenodo.22982277](https://doi.org/10.5281/zenodo.22982277) and unpack it.
+1. Download `posteriors.zip` from [doi:10.5281/zenodo.24480776](https://doi.org/10.5281/zenodo.24480776) and unpack it.
 2. Open `analysis/notebook_diagnostics_kde.ipynb` and set `OUTPUT_PATH` to the path of the posterior you are interested in.
 3. Run the notebook top to bottom.
 
@@ -68,7 +68,7 @@ This file is the overview. Each part of the project has its own guide:
 |-------|----------------|
 | [`README_EXTERNAL_DATA.md`](README_EXTERNAL_DATA.md) | **Start here.** The inputs you need to download, where each file goes, and their sources. |
 | [`README_TRAINING.md`](README_TRAINING.md) | Training the diffusion prior with `run_training.py` / `eos_diffusion/train.py`, and reproducing the published model $M_0$. |
-| [`README_SAMPLING.md`](README_SAMPLING.md) | Drawing samples, solving the stellar-structure equations, and reweighting (`run_sampling.py` → `apply_kde_nicer.py` → optional `apply_heavy_mass_constraint.py`), with the full list of runs. |
+| [`README_SAMPLING.md`](README_SAMPLING.md) | Drawing samples, solving the stellar-structure equations, and reweighting (`run_sampling.py` → `apply_kde_nicer.py` → optional `apply_heavy_mass_constraint.py`), the comparison runs, and the full list of runs. |
 | [`analysis/README_ANALYSIS.md`](analysis/README_ANALYSIS.md) | Turning a posterior into the paper's numbers, diagnostics, tables and figures via `notebook_diagnostics_kde.ipynb`. |
 
 ---
@@ -83,11 +83,20 @@ This file is the overview. Each part of the project has its own guide:
 ├── eos_sampling/                # sampling, the stellar-structure + tidal solver, likelihoods, reweighting, pQCD
 ├── analysis/                    # derived quantities, diagnostics, figures, and the driver notebook
 │   └── chEFT/                   # chiral-EFT anchor extraction (rebuilds the anchor .npy files)
+├── checkpoints/                 # the four trained models of the paper
+│
+├── external/                    # you create it: downloaded inputs (README_EXTERNAL_DATA.md)
+├── posteriors/                  # posteriors: Zenodo record of this work, or written by the apply_* scripts
+├── priors/                      # prior draws and GP pQCD scores: Zenodo record, or written by the scripts
 │
 ├── run_training.py              # train the prior
-├── run_sampling.py              # sample + reweight  →  posterior .pt
+├── run_sampling.py              # sample + reweight  →  priors/eos_EFT_posterior_L500.pt
 ├── apply_kde_nicer.py           # switch the NICER term to the higher-fidelity KDE likelihood
 ├── apply_heavy_mass_constraint.py # optional: add a heavy-mass constraint by reweighting
+├── apply_pqcd_termination.py    # comparison: pQCD imposed at the end of the grid (8 n0)
+├── apply_pqcd_annala_gp.py      # comparison: pQCD scores of the Annala et al. GP draws
+├── run_sampling_unconditional.py # comparison: draws of the prior without χEFT anchors
+├── apply_kde_nicer_J0614.py     # data variant: NICER J0614 in place of / in addition to J0437
 ├── jackknife_errors.py          # jackknife resampling for error estimates
 │
 ├── README_EXTERNAL_DATA.md      # inputs and where they go  (see table above)
@@ -103,6 +112,10 @@ This file is the overview. Each part of the project has its own guide:
 The steps run in order; each one links to its guide.
 
 **0. Get the inputs** — see [`README_EXTERNAL_DATA.md`](README_EXTERNAL_DATA.md).
+The samples behind the paper are in the Zenodo record of this work
+([`README_EXTERNAL_DATA.md`](README_EXTERNAL_DATA.md) §6). Unpacked into the
+repository root (`posteriors/`, `priors/`), they replace step 3 and the runs of
+step 4 except `apply_pqcd_annala_gp.py`.
 
 **1. Rebuild the chiral-EFT anchors** — [`README_EXTERNAL_DATA.md`](README_EXTERNAL_DATA.md) §1–2
 ```bash
@@ -123,13 +136,22 @@ python run_training.py                       # writes checkpoints/eos_ddpm_best.
 
 **3. Sample and reweight** — [`README_SAMPLING.md`](README_SAMPLING.md)
 ```bash
-python run_sampling.py                        # sampling + stellar structure + reweighting  →  posterior .pt
-python apply_kde_nicer.py                      # switch the NICER term to the KDE likelihood
+python run_sampling.py                        # sampling + stellar structure + reweighting  →  priors/eos_EFT_posterior_L500.pt
+python apply_kde_nicer.py                      # switch the NICER term to the KDE likelihood  →  posteriors/posterior_baseline.pt
 ```
 
-**4. Diagnostics, tables and figures** — [`analysis/README_ANALYSIS.md`](analysis/README_ANALYSIS.md)
-Open `analysis/notebook_diagnostics_kde.ipynb`, set `OUTPUT_PATH` to your
-posterior `.pt`, and run it from top to bottom.
+**4. Comparison runs** — [`README_SAMPLING.md`](README_SAMPLING.md) ("Comparison runs")
+```bash
+python apply_pqcd_annala_gp.py                 # GP pQCD scores  →  priors/  (not in the Zenodo record)
+python apply_pqcd_termination.py               # pQCD at 8 n0  →  posteriors/posterior_pqcd_at_8n0.pt
+python run_sampling_unconditional.py           # unconditional draws  →  priors/unconditional_samples.npz
+python apply_kde_nicer_J0614.py                # optional, J0614 data variants  →  posteriors/
+```
+
+**5. Diagnostics, tables and figures** — [`analysis/README_ANALYSIS.md`](analysis/README_ANALYSIS.md)
+Open `analysis/notebook_diagnostics_kde.ipynb` and run it from top to bottom. It
+reads `posteriors/posterior_baseline.pt`; set `OUTPUT_PATH` for another
+posterior `.pt`.
 
 ---
 

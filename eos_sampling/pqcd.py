@@ -347,8 +347,11 @@ def pqcd_term(cs2_phys, nB_grid, M, R,
                            "external/zenodo_15407795/eos_extensions_..."
                            "...pQCD-25-40.h5").  Loaded lazily and
                            cached per process; see _get_marginalizer.
-        "n_T_over_n0"    : fixed termination density in units of n0,
-                           OR None/"n_TOV" to auto-find (default "n_TOV").
+        "n_T_over_n0"    : where the likelihood is imposed: "n_TOV"
+                           (default) finds n_TOV from M, R; None takes
+                           the top of the grid; a number is a fixed
+                           density in units of n0 (clipped to the top
+                           of the grid).
         "n0"             : fm^-3, default N0_DEFAULT.
 
     Returns

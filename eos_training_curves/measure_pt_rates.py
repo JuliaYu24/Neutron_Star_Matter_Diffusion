@@ -3,12 +3,12 @@
 Measure the natural phase-transition-flag rate of every class .npy file,
 and the generation-cost multiplier a PT floor would impose.
 
-The flag is IDENTICAL to generate_curves.pt_flag and to
-diagnostics.phase_transition_diagnostic: in the window
-n_B/n0 in [1.5, 6.0], the c_s^2 minimum lies below `threshold` AND at
-higher density than the in-window maximum.
+The flag is that of generate_curves.pt_flag, the same rule as
+analysis.diagnostics.phase_transition_diagnostic(..., brandes_rule=True):
+in the window n_B/n0 in [1.5, 6.0], the c_s^2 minimum lies below
+`threshold` and at higher density than the in-window maximum.
 
-Run from HPC/eos_training_curves (so eos_common resolves):
+Run from eos_training_curves (so eos_common resolves):
 
     python measure_pt_rates.py data/train
     python measure_pt_rates.py data/val

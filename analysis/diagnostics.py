@@ -26,7 +26,7 @@ from eos_sampling.reweighting import (
 )
 
 def _to_np(x):
-    """Tolerant tensor->numpy conversion (mirrors plotting._to_np)."""
+    """Tolerant tensor->numpy conversion."""
     if hasattr(x, "detach"):
         try:
             return x.detach().cpu().numpy()
@@ -288,20 +288,31 @@ def print_fiducial_table(fids):
               f"{f['n_valid']:8d}  {f['w_valid']:8.3f}")
 
 def phase_transition_diagnostic(samples_phys, weights, nB_grid,
-                                threshold=0.05, window=(1.5, 6.0)):
+                                threshold=0.1, window=(1.5, 6.0),
+                                min_drop=0.1, brandes_rule=False):
     """
-    Posterior probability that c_s^2 dips below `threshold` somewhere in
-    the n_B/n_0 window *and* the dip lies at a higher density than the
-    in-window sound-speed peak (n(c_s^2,min) > n(c_s^2,max)) -- a model-
-    independent flag for first-order-like softening (Maxwell coexistence
-    in Class 5 of the training prior, but the diagnostic is shape-based,
-    not class-based).
+    Posterior probability that c_s^2 drops below `threshold` at a density
+    above an in-window sound-speed peak at least `min_drop` higher -- a
+    model-independent flag for first-order-like softening (Maxwell
+    coexistence in Class 5 of the training prior, but the diagnostic is
+    shape-based, not class-based).
 
-    The two conditions together are the necessary condition of Brandes
-    et al.: a low c_s^2 (the transition fingerprint) that follows the
-    peak (excluding curves merely soft at low density).  It remains a
-    *necessary, not sufficient* flag -- it does not measure the
-    coexistence width Delta n/n and so does NOT by itself certify a
+    This is the necessary condition of Brandes et al. (c_s^2 <= 0.1 at a
+    density above the sound-speed maximum) with two refinements:
+      * the peak must exceed the low value by at least `min_drop`, so that
+        profiles soft throughout (whose "peak" is a wiggle near 0.1) are
+        not counted;
+      * any preceding in-window peak counts, not only the highest one, so
+        that a fall followed by a stiffer phase (peak -> plateau -> higher
+        peak) is counted.
+    Implemented with the running maximum from window[0]: flagged if, at some
+    n in the window, c_s^2(n) < threshold and max_{window[0] <= n' <= n}
+    c_s^2(n') - c_s^2(n) >= min_drop.  brandes_rule=True applies the signature
+    of Brandes et al. without the two refinements (in-window minimum <
+    threshold and located above the in-window maximum, no condition on the
+    drop).
+    It remains a *necessary, not sufficient* flag -- it does not measure
+    the coexistence width Delta n/n and so does NOT by itself certify a
     *strong* first-order transition.
 
     Also returns the (n_peak, c_s2_peak) joint distribution -- a 2D
@@ -313,27 +324,30 @@ def phase_transition_diagnostic(samples_phys, weights, nB_grid,
     samples_phys : (N, L) c_s^2 ensemble.
     weights      : (N,) importance weights.
     nB_grid      : (L,) grid in n_B/n_0.
-    threshold    : c_s^2 floor below which a sample is flagged as
-                   exhibiting phase-transition-like softening.  0.05 is
-                   well below the lowest values reached by smooth
-                   crossover (Class 7) curves but well above numerical
-                   floor.
+    threshold    : c_s^2 value below which a sample is flagged as
+                   exhibiting phase-transition-like softening (default
+                   0.1, the value of Brandes et al.).
     window       : (n_low, n_high) in n_B/n_0 in which to apply the
                    threshold.  Default (1.5, 6.0) covers the canonical
                    neutron-star core regime.
+    min_drop     : minimum height of the preceding in-window peak above
+                   the low value (default 0.1).  Ignored if brandes_rule=True.
+    brandes_rule : if True, use the signature of Brandes et al. without
+                   the two refinements.
 
     Returns
     -------
     diag : dict
-        P_PT       : weighted fraction of samples that both dip below
-                     `threshold` inside the window and have the dip at a
-                     higher density than the in-window peak  (-> Bayes-
+        P_PT       : weighted fraction of flagged samples  (-> Bayes-
                      factor numerator for a "phase-transition feature is
                      present" hypothesis when divided by the prior
                      fraction; see analysis notebook for the full
                      prior/posterior comparison).
-        has_dip    : (N,) bool, the per-sample PT flag (dip + ordering).
-        n_dip      : (N,) density n_B/n_0 of the in-window c_s^2 minimum.
+        has_dip    : (N,) bool, the per-sample PT flag.
+        n_dip      : (N,) density n_B/n_0 of the first flagged point
+                     (onset of the fall) for flagged samples, of the
+                     in-window c_s^2 minimum otherwise (brandes_rule: always
+                     the in-window minimum).
         peak_n     : (N,) per-sample peak location (n_B/n_0).
         peak_cs2   : (N,) per-sample peak c_s^2.
         weights    : (N,) renormalised weights for direct plotting.
@@ -357,13 +371,20 @@ def phase_transition_diagnostic(samples_phys, weights, nB_grid,
     win_pos  = np.where(in_win)[0]                  # window points, full-grid indices
     dip_pos  = win_pos[np.argmin(cs2_win, axis=1)]  # location of the in-window minimum
     pk_pos   = win_pos[np.argmax(cs2_win, axis=1)]  # location of the in-window peak
-    # Brandes et al. necessary condition (both prongs): c_s^2 dips below
-    # `threshold` inside the window AND the dip follows the (in-window) sound-
-    # speed peak, i.e. n(c_s^2,min) > n(c_s^2,max).  The ordering removes curves
-    # that are merely soft at low density and never rise-then-drop.
-    has_dip  = (cs2[np.arange(N), dip_pos] < threshold) & (nB[dip_pos] > nB[pk_pos])
+    if brandes_rule:
+        # Signature of Brandes et al.: the in-window minimum is below
+        # `threshold` and lies above the in-window maximum.
+        has_dip = (cs2[np.arange(N), dip_pos] < threshold) & (nB[dip_pos] > nB[pk_pos])
+        n_dip   = nB[dip_pos]
+    else:
+        # c_s^2 < threshold at a density above an in-window peak at least
+        # `min_drop` higher (running maximum from window[0]).
+        run     = np.maximum.accumulate(cs2_win, axis=1)
+        cond    = (cs2_win < threshold) & (run - cs2_win >= min_drop)
+        has_dip = cond.any(axis=1)
+        first   = win_pos[cond.argmax(axis=1)]
+        n_dip   = np.where(has_dip, nB[first], nB[dip_pos])
     P_PT     = float(np.sum(w_n[has_dip]))
-    n_dip    = nB[dip_pos]
 
     peak_idx = np.argmax(cs2, axis=1)
     peak_n   = nB[peak_idx]
@@ -378,6 +399,8 @@ def phase_transition_diagnostic(samples_phys, weights, nB_grid,
         "weights":   w_n,
         "threshold": threshold,
         "window":    window,
+        "min_drop":  None if brandes_rule else min_drop,
+        "brandes_rule": brandes_rule,
     }
 
 _HBARC      = 197.3269804              # MeV fm
@@ -494,132 +517,6 @@ def compute_L_per_sample_textmethod(eps_arr, nB_grid, E0_grid, *,
         return L_per, coef[:, 0], coef[:, 2]    # L, J, Ksym  [MeV]
     return L_per
 
-def symmetric_matter_baseline_draws(nB_grid, n0=N0_DEFAULT, buqeye_dir="chEFT",
-                                    Lambda=500):
-    """
-    Ensemble of BUQEYE symmetric-nuclear-matter E/A [MeV] curves interpolated
-    onto nB_grid (in units of n/n0).
-
-    Same inputs and files as `symmetric_matter_baseline`, but returns EVERY
-    posterior draw rather than collapsing them with np.nanmean, so the chi-EFT
-    truncation uncertainty of symmetric matter can be marginalized over in the
-    L extraction.
-
-    Returns
-    -------
-    E0_draws : (n_draws, len(nB_grid)) array, no rest mass.
-               Draws with fewer than two finite baseline points are dropped.
-    """
-    f_E0 = os.path.join(buqeye_dir, f"EA_SNM_Lambda-{Lambda}_samples_N3LO.npy")
-    f_nB = os.path.join(buqeye_dir, f"nB_density_Lambda-{Lambda}.npy")
-    if not (os.path.exists(f_E0) and os.path.exists(f_nB)):
-        raise FileNotFoundError(
-            f"[L extraction] BUQEYE symmetric-matter baseline not found.\n"
-            f"  Expected:\n    {f_E0}\n    {f_nB}\n"
-            f"  Generate them with chEFT/cs2_betaeq_anchors.py, or pass "
-            f"buqeye_dir=.../Lambda=... pointing to where they live.")
-
-    E0_samples = np.load(f_E0)                 # (n_draws, M) MeV, no rest mass
-    nB_buq     = np.load(f_nB)                 # (M,) fm^-3
-    if E0_samples.ndim == 1:                   # a single stored curve
-        E0_samples = E0_samples[None, :]
-
-    target = np.asarray(nB_grid, float) * n0   # fm^-3
-    rows = []
-    for row in E0_samples:
-        m = np.isfinite(row) & np.isfinite(nB_buq)
-        if m.sum() < 2:
-            continue
-        # np.interp needs increasing xp; masking only drops points, preserving order
-        rows.append(np.interp(target, nB_buq[m], row[m]))
-    if not rows:
-        raise ValueError("[L extraction] no usable SNM baseline draws "
-                         "(every row had < 2 finite points).")
-
-    E0_draws = np.vstack(rows)
-    print(f"  [L extraction] E0 baseline ENSEMBLE = BUQEYE chi-EFT "
-          f"(Lambda={Lambda}, {E0_draws.shape[0]} draws, "
-          f"{os.path.basename(f_E0)})")
-    return E0_draws
-
-
-def compute_L_per_sample_marginalized(eps_arr, nB_grid, E0_draws, *,
-                                      n0=N0_DEFAULT, fit_lo=0.75, fit_hi=1.25,
-                                      seed=0, return_pairing=False):
-    """
-    Per-sample symmetry-energy slope L [MeV], marginalized over the chi-EFT
-    truncation uncertainty of the symmetric-matter baseline.
-
-    The inversion and parabolic fit are IDENTICAL to
-    `compute_L_per_sample_textmethod`.  The only difference: instead of one
-    shared baseline curve, each EOS sample is paired with a single SNM
-    baseline curve drawn (with replacement, reproducible via `seed`) from
-    `E0_draws`.  Pooling the resulting per-sample L values therefore samples
-    the joint posterior
-
-        P(L) = int P(L | eos, E0) P(eos) P(E0) d(eos) d(E0),
-
-    i.e. the SNM baseline uncertainty enters the L posterior.  Importance
-    weights (if any) are applied afterwards in the weighted quantile exactly
-    as for the fixed-baseline result -- the two marginalizations compose.
-
-    Parameters
-    ----------
-    eps_arr  : (N, Lgrid) total beta-eq energy density
-               [MeV/fm^3, INCLUDING rest mass -- ~150 near n0].
-    nB_grid  : (Lgrid,) grid in units of n/n0.
-    E0_draws : (n_draws, Lgrid) SNM baseline ensemble from
-               symmetric_matter_baseline_draws.  A 1-D array is accepted and
-               treated as a single draw, in which case this reproduces the
-               fixed-baseline compute_L_per_sample_textmethod result.
-    seed     : RNG seed for the EOS-sample <-> baseline-draw pairing.
-    return_pairing : if True, also return the (N,) int array of draw indices
-               used, so a run can be reproduced or audited.
-
-    Returns
-    -------
-    L_per : (N,) array; NaN where any in-window E_sym is non-finite.
-    idx   : (N,) int array of baseline-draw indices  (only if return_pairing).
-    """
-    eps_arr  = np.asarray(eps_arr, float)
-    E0_draws = np.asarray(E0_draws, float)
-    if E0_draws.ndim == 1:
-        E0_draws = E0_draws[None, :]
-
-    nB_phys = np.asarray(nB_grid, float) * n0
-    win = (np.asarray(nB_grid) >= fit_lo) & (np.asarray(nB_grid) <= fit_hi)
-    chi = (nB_phys[win] - n0) / (3 * n0)
-    A = np.vstack([np.ones_like(chi), chi, 0.5 * chi**2]).T   # J + L*chi + 1/2 Ksym*chi^2
-
-    N        = eps_arr.shape[0]
-    idx_grid = np.where(win)[0]
-    n_draws  = E0_draws.shape[0]
-
-    rng  = np.random.default_rng(seed)
-    pair = rng.integers(0, n_draws, size=N)     # one independent baseline draw per sample
-
-    Es = np.full((N, idx_grid.size), np.nan)
-    for nn in range(N):
-        E0_row = E0_draws[pair[nn]]
-        for j, k in enumerate(idx_grid):
-            Es[nn, j], _ = _solve_Esym_xp(nB_phys[k], eps_arr[nn, k], E0_row[k])
-
-    # Same diagonal inverse-variance GLS stabiliser as the fixed-baseline
-    # routine.  For any fixed W, the chi-coefficient is an unbiased estimate
-    # of L, so W stabilises the fit without biasing L (verified in the test).
-    var = np.nanvar(Es, axis=0)
-    W   = np.diag(1.0 / np.clip(var, 1e-9, None))
-    AtW = A.T @ W
-    M   = np.linalg.inv(AtW @ A) @ AtW           # weighted-LS estimator matrix
-
-    L_per = np.full(N, np.nan)
-    ok = np.all(np.isfinite(Es), axis=1)
-    L_per[ok] = (Es[ok] @ M.T)[:, 1]             # coefficient of chi == L
-
-    if return_pairing:
-        return L_per, pair
-    return L_per
-
 def compute_L_from_S2_samples(nB_grid=None, *, n0=N0_DEFAULT, buqeye_dir="chEFT",
                               Lambda=500, fit_lo=0.75, fit_hi=1.25,
                               return_JLK=True):
@@ -631,9 +528,8 @@ def compute_L_from_S2_samples(nB_grid=None, *, n0=N0_DEFAULT, buqeye_dir="chEFT"
     Each BUQEYE draw carries S2(n) = E_PNM/A - E_SNM/A computed consistently, so
     the neutron- and symmetric-matter chi-EFT truncation errors are correlated
     within a draw and their partial cancellation is automatic.  The spread over
-    draws is therefore the covariance-consistent symmetry-energy uncertainty --
-    the honest number that the independent-E0-draw route
-    (compute_L_per_sample_marginalized) over-counts.
+    draws is therefore the covariance-consistent symmetry-energy uncertainty,
+    which a route with independent E0 draws over-counts.
 
     Loads S2_BETAEQ_Lambda-{Lambda}_samples_N3LO.npy  (shape (n_draws, M), MeV)
     and nB_density_Lambda-{Lambda}.npy               (shape (M,), fm^-3)
@@ -694,3 +590,195 @@ def compute_L_from_S2_samples(nB_grid=None, *, n0=N0_DEFAULT, buqeye_dir="chEFT"
     if return_JLK:
         return L, J, Ksym
     return L
+
+SHAPE_N_MIN, SHAPE_N_END = 1.5, 7.93           # density range of the shape statistics [n0]; the two outermost grid points are left out
+DECLINE_STRONG, DECLINE_NONE = 0.15, 0.05     # drawdown: strong decline / no decline
+HEIGHT_BINS = (0.35, 0.45, 0.55, 0.65, 0.80, 1.001)   # bins of the maximum for the same-height test
+MIN_CELL = 20                                 # minimum number of draws per (height, decline) cell
+N_BOOT_SAME_HEIGHT = 200                      # bootstrap resamples of the same-height ratio
+N_BOOT_BF = 4000                              # bootstrap resamples of the Bayes factor
+CONTINUATION_WINDOW = 1.5                     # length of the window above n_TOV [n0]
+CONTINUATION_BINS = ((0.0, 0.2), (0.2, 0.35), (0.35, 0.5), (0.5, 0.7), (0.7, 1.01))
+JUMP_STEP = 0.2                               # jump of c_s^2 between neighbouring grid points
+JUMP_EDGE = 2                                 # grid points left out at the upper end
+ONSET_CS2, ONSET_RISE, ONSET_MIN = 0.1, 0.1, 1.5
+ONSET_BINS = (1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 8.001)
+ONSET_REL_BINS = (0.0, 0.7, 0.85, 0.95, 1.0001)
+ONSET_REL_LATE = 0.85                    # onsets above this fraction of n_TOV, pooled
+
+
+def odds(p):
+    return p / max(1.0 - p, 1e-3)
+
+
+def kish(w):
+    return w.sum() ** 2 / (w ** 2).sum() if (w ** 2).sum() > 0 else 0.0
+
+
+def norm(w):
+    w = np.where(np.isfinite(w), w, 0.0)
+    return w / w.sum()
+
+
+def weights_from_log(logw, mask=None):
+    logw = np.where(np.isnan(logw), -np.inf, np.asarray(logw, float))
+    if mask is not None:
+        logw = np.where(mask, logw, -np.inf)
+    fin = np.isfinite(logw)
+    w = np.zeros_like(logw)
+    w[fin] = np.exp(logw[fin] - logw[fin].max())
+    return w / w.sum()
+
+
+def bf_with_ci(pt, w, idx0, rng):
+    P_post, P_prior = w[pt].sum(), pt[idx0].mean()
+    BF = odds(P_post) / odds(P_prior)
+    bs = np.empty(N_BOOT_BF)
+    for b in range(N_BOOT_BF):
+        i = idx0[rng.integers(0, idx0.size, idx0.size)]
+        wb, mb = w[i], pt[i]
+        bs[b] = odds(wb[mb].sum() / wb.sum()) / odds(mb.mean())
+    lo, hi = np.percentile(bs, [16, 84])
+    return P_post, P_prior, BF, lo, hi, kish(w[pt])
+
+
+def bf_shape(S, L, C=None):
+    """BF(S vs rest) = mean likelihood with S / without S (equal prior
+    weights over the given draws); 68% Poisson bootstrap if C given."""
+    S = S.astype(bool)
+    if S.sum() == 0 or (~S).sum() == 0 or L.sum() <= 0:
+        return np.nan, np.nan, np.nan
+    bf = L[S].mean() / L[~S].mean()
+    lo = hi = np.nan
+    if C is not None:
+        Lf = (L / L.max()).astype(np.float32)
+        Sf = S.astype(np.float32)
+        num = (C @ (Lf * Sf)) / (C @ Sf)
+        den = (C @ (Lf * (1 - Sf))) / (C @ (1 - Sf))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            b = num / den
+        lo, hi = np.nanpercentile(b, [16, 84])
+    return bf, lo, hi
+
+
+def window_stats(cs2, x, lo, hi):
+    """largest fall below the running maximum and the maximum of c_s^2 on [lo, hi] (hi per draw or scalar)"""
+    N, L = cs2.shape
+    hi = np.broadcast_to(np.asarray(hi, float), (N,))
+    run = np.full(N, -np.inf)
+    dd = np.zeros(N)
+    has = np.zeros(N, bool)
+    for j in range(L):
+        c = cs2[:, j]
+        act = (x[j] >= lo - 1e-9) & (x[j] <= hi + 1e-9) & np.isfinite(c)
+        run = np.where(act, np.maximum(run, c), run)
+        dd = np.where(act, np.maximum(dd, run - c), dd)
+        has |= act
+    return np.where(has, dd, np.nan), np.where(has, run, np.nan)
+
+
+def beyond(cs2, x, ntov, n_end):
+    """largest fall below and largest rise above c_s^2(n_TOV) between n_TOV and n_end
+    (one end for all draws, or one per draw)"""
+    N = cs2.shape[0]
+    cT = np.array([np.interp(ntov[i], x, cs2[i]) for i in range(N)])
+    n_end = np.broadcast_to(np.asarray(n_end, dtype=float), (N,))
+    m = (x[None, :] > ntov[:, None]) & (x[None, :] <= n_end[:, None] + 1e-9) & np.isfinite(cs2)
+    has = m.any(1)
+    lo = np.where(m, cs2, np.inf).min(1)
+    hi = np.where(m, cs2, -np.inf).max(1)
+    return np.where(has, cT - lo, np.nan), np.where(has, hi - cT, np.nan)
+
+
+def same_height(cmax, dd, L, none_mask=None, strong=DECLINE_STRONG, none=DECLINE_NONE):
+    """pooled ratio of mean likelihoods, decline >= strong vs < none, in bins of the maximum height"""
+    hb = np.asarray(HEIGHT_BINS)
+    h = np.digitize(cmax, hb) - 1
+    nomask = (dd < none) if none_mask is None else none_mask
+    num = den = 0.0
+    for b in range(hb.size - 1):
+        mp = (h == b) & nomask
+        ms = (h == b) & (dd >= strong)
+        if mp.sum() >= MIN_CELL and ms.sum() >= MIN_CELL:
+            num += ms.sum() * L[ms].mean()
+            den += ms.sum() * L[mp].mean()
+    return num / den if den > 0 else np.nan
+
+
+def boot(cmax, dd, L, rng, none_mask=None):
+    N = L.size
+    out = []
+    for _ in range(N_BOOT_SAME_HEIGHT):
+        i = rng.integers(0, N, N)
+        out.append(same_height(cmax[i], dd[i], L[i], None if none_mask is None else none_mask[i]))
+    return np.nanpercentile(out, [16, 84])
+
+
+def continuation(cs2, x, ntov, win, n_end):
+    """c_s^2 at n_TOV and the mean c_s^2 over (n_TOV, min(n_TOV + win, n_end)]; NaN if < 3 grid points."""
+    N = cs2.shape[0]
+    cT = np.array([np.interp(ntov[i], x, cs2[i]) for i in range(N)])
+    hi = np.minimum(ntov + win, n_end)
+    m = (x[None, :] > ntov[:, None]) & (x[None, :] <= hi[:, None]) & np.isfinite(cs2)
+    cnt = m.sum(1)
+    cm = np.where(cnt >= 3, np.where(m, cs2, 0.0).sum(1) / np.maximum(cnt, 1), np.nan)
+    return cT, cm
+
+
+def mechanism(name, cT, cm, w0, w1, lab1):
+    """posterior share (pQCD at n_TOV) per bin of continuation stiffness and the weight ratio w1/w0"""
+    w0, w1 = norm(w0), norm(w1)
+    ok = np.isfinite(cm)
+    print(f"\n{name}: posterior weight by mean c_s^2 of the continuation over the {CONTINUATION_WINDOW:g} n0 above n_TOV")
+    print(f"  (share: posterior with pQCD at n_TOV;  ratio: weight with pQCD {lab1} / weight with pQCD at n_TOV)")
+    print(f"  {'bin':<12} {'share':>7} {'ratio':>7} {'median c_s^2(n_TOV)':>20}")
+    rows = []
+    tot = w0[ok].sum()
+    for lo, hi in CONTINUATION_BINS:
+        m = ok & (cm >= lo) & (cm < hi)
+        if m.sum() < 30 or w0[m].sum() <= 0:
+            rows.append((lo, hi, np.nan, np.nan, np.nan))
+            continue
+        share = w0[m].sum() / tot
+        ratio = w1[m].sum() / w0[m].sum()
+        med = weighted_quantile(cT, w0 * m, 0.5)
+        rows.append((lo, hi, share, ratio, med))
+        print(f"  [{lo:.2f},{min(hi, 1):.2f}) {share:7.2f} {ratio:7.2f} {med:20.2f}")
+    print(f"  weight not classified (window shorter than 3 grid points): {1 - tot:.3f}")
+    return rows
+
+
+def step_features(A):
+    d = np.diff(A[:, :A.shape[1] - JUMP_EDGE], axis=1)
+    j = np.argmax(np.abs(d), axis=1)
+    r = np.arange(A.shape[0])
+    dm = d[r, j]
+    return {"step": np.abs(dm) > JUMP_STEP, "up": dm > JUMP_STEP, "down": dm < -JUMP_STEP, "j": j,
+            "nsteps": (np.abs(d) > JUMP_STEP).sum(1), "before": A[r, j], "after": A[r, j + 1]}
+
+
+def onset_events(cs2, x, n_tov):
+    """Onset = lowest n >= 1.5 n0 where c_s^2 < 0.1 after having been at
+    least 0.1 higher."""
+    lo_m = (x[None, :] >= ONSET_MIN) & np.isfinite(cs2)
+    runmax = np.maximum.accumulate(np.where(lo_m, cs2, -np.inf), axis=1)
+    cond = lo_m & (cs2 < ONSET_CS2) & (runmax - cs2 >= ONSET_RISE)
+    has = cond.any(axis=1)
+    n_on = np.where(has, x[cond.argmax(axis=1)], np.nan)
+    in_star = has & (n_on <= n_tov + 1e-9)
+    rel = np.where(in_star, n_on / n_tov, np.nan)
+    ev = [("paper signature (<0.1, peak >=0.1 higher, 1.5-6 n0)", phase_transition_diagnostic(
+               cs2, np.ones(cs2.shape[0]), x, threshold=ONSET_CS2, window=(1.5, 6.0),
+               min_drop=ONSET_RISE)["has_dip"]),
+          ("any onset (1.5-8 n0)", has),
+          ("onset inside the star", in_star),
+          ("onset above n_TOV", has & ~in_star)]
+    ob = np.asarray(ONSET_BINS)
+    for a, b in zip(ob[:-1], ob[1:]):
+        ev.append((f"onset at {a:.1f}-{min(b, 8):.1f} n0", has & (n_on >= a) & (n_on < b)))
+    rb = np.asarray(ONSET_REL_BINS)
+    for a, b in zip(rb[:-1], rb[1:]):
+        ev.append((f"in star, n_on/n_TOV {a:.2f}-{min(b, 1):.2f}",
+                   in_star & (rel >= a) & (rel < b)))
+    ev.append((f"in star, n_on/n_TOV {ONSET_REL_LATE:.2f}-1.00 (pooled)", in_star & (rel >= ONSET_REL_LATE)))
+    return ev

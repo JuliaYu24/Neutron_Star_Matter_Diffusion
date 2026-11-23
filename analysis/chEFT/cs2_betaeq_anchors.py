@@ -284,7 +284,7 @@ def betaeq_thermo(n_grid, E_snm, dE_snm_dn, S2, dS2_dn, full=False):
 
 
 def cs2_beta_equilibrium(n_grid, E_snm, dE_snm_dn, S2, dS2_dn):
-    """Back-compatible wrapper: returns (cs2, x, mu_e)."""
+    """Wrapper of betaeq_thermo: returns (cs2, x, mu_e)."""
     t = betaeq_thermo(n_grid, E_snm, dE_snm_dn, S2, dS2_dn)
     return t["cs2"], t["x"], t["mu_e"]
 
@@ -434,8 +434,8 @@ def build_joint_gp(csv_path=None, Lambda=500, dn_grid=0.005, order=4,
     With align_to_training_grid (default) the in-range points of
     eos_common.NB_OVER_N0_GRID are merged into the evaluation grid, so the GP
     posterior is reported exactly where the network expects it and no
-    interpolation is needed at the anchors.  dn_grid is then unused.  Set
-    False to reproduce the pre-alignment behaviour.
+    interpolation is needed at the anchors.  dn_grid is then unused.  With
+    False the evaluation grid is uniform with spacing dn_grid.
 
     Follows the official analysis/derivatives-bands.ipynb conventions per
     cutoff (hyperparameters, err_y_d = sqrt(err_n^2 + err_s^2), include_3bf =
@@ -534,7 +534,8 @@ def extract_betaeq_anchor_cov(
     0.989950, 1.253769, 1.517588), i.e. grid indices (0, 7, 13, 20, 27), the
     largest move being +1.8% in density.  The values used and their component
     indices come back as ``anchors_n_over_n0`` and ``grid_index``, the
-    originals as ``anchors_requested``.  Pass False for the old behaviour.
+    originals as ``anchors_requested``.  Pass False to use the requested
+    densities as given.
 
     Returns a dict with the anchor densities, the joint-draw mean and
     covariance (the conditioning inputs), the independent-draw covariance
@@ -774,7 +775,7 @@ def torch_block(res, precision=10):
     return "\n".join(lines)
 
 
-_torch_block = torch_block  # back-compatible alias
+_torch_block = torch_block  # alias
 
 
 def save_products(res, outdir="."):
@@ -794,9 +795,9 @@ def save_products(res, outdir="."):
 
 
 def save_sample_products(res, outdir="."):
-    """Regenerate the sample-level files consumed downstream (names and shapes
-    exactly as produced by the original extraction notebook), now from the
-    JOINT draw so they match the anchor covariance:
+    """Write the sample-level files consumed downstream (names and shapes as
+    produced by the original extraction notebook) from the joint draw, so
+    that they match the anchor covariance:
 
         EA_SNM_Lambda-{L}_samples_N3LO.npy    (num_samp, N)  E/A of SNM, no rest mass [MeV]
         S2_BETAEQ_Lambda-{L}_samples_N3LO.npy (num_samp, N)  symmetry energy S2=E_N-E_S [MeV]
@@ -806,7 +807,7 @@ def save_sample_products(res, outdir="."):
     S2_BETAEQ is the per-draw symmetry energy from the JOINT (correlated)
     draw, so its spread carries the covariance-consistent PNM-SNM truncation
     uncertainty; L_BETAEQ is the matching per-draw slope 3 n0 dS2/dn|n0.
-    (xp_BETAEQ_* is still not produced; unused downstream.)
+    (xp_BETAEQ_* is not produced; it is unused downstream.)
     Requires a result from extract_betaeq_anchor_cov(..., keep_samples=True).
     """
     s = res.get("samples")

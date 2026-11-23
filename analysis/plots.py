@@ -3,7 +3,7 @@ Visualization layer for analysis.diagnostics.
 
 All functions are pure visualization on the arrays produced by
 analysis.diagnostics; no sampling, no TOV, no pQCD recomputation.
-The aesthetic deliberately matches eos_sampling.plotting:
+Common style:
   * steelblue fill / darkblue mean for the posterior band,
   * gray faint causal background where applicable,
   * conformal limit drawn as a thin dashed line,
@@ -38,10 +38,9 @@ def _wq_curve(arr2d, w, q):
     return np.array([weighted_quantile(arr2d[:, j], w, q) for j in range(L)])
 
 
-def _draw_causal_band(ax, *, alpha=0.05, edges=True, edge_lw=0.7):
-    """Faint gray causal region 0 <= c_s^2 <= 1, with optional dotted edges.
+def _draw_causal_band(ax, *, edges=True, edge_lw=0.7):
+    """Dotted causal bounds at c_s^2 = 0 and 1 (optional).
     Reference lines (conformal limit etc.) are drawn separately by callers."""
-    ax.axhspan(0.0, 1.0, color="gray", alpha=alpha)
     if edges:
         ax.axhline(1.0, color="gray", linestyle=":", linewidth=edge_lw)
         ax.axhline(0.0, color="gray", linestyle=":", linewidth=edge_lw)
@@ -70,193 +69,21 @@ def _weighted_mean_std_q(arr, w, q_low=0.16, q_high=0.84):
     return mean, std, q_lo, q_hi
 
 
-def plot_diagnostics_4panel(nB_grid, cs2_arr, gamma_arr, Delta_arr, dc_arr,
-                            weights, nB_known=None, cs2_known=None,
-                            cs2_err=None, save_path=None,
-                            panel_save_paths=None,
-                            title="EOS conformality diagnostics",
-                            q_low=0.16, q_high=0.84,
-                            external_bands=None,
-                            panel_figsize=(8.5, 5.5),
-                            panel_label_fontsize=11,
-                            panel_dpi=150,
-                            panel_chi_eft_color="red",
-                            panel_draw_legend=False):
-    """
-    Four-panel figure showing the weighted posterior of:
-        (a) c_s^2,                   with chi-EFT anchors marked,
-        (b) gamma = d ln P / d ln eps,
-        (c) Delta = 1/3 - P/eps,
-        (d) d_c   = sqrt(Delta^2 + (Delta')^2).
-
-    Each panel shows the 68% credible interval (steelblue fill), the
-    +/-1 sigma band (lighter steelblue), and the weighted mean (darkblue).
-    The conformal limit is drawn as a thin dashed gray line on (a) and (c).
-
-    Optional `external_bands` is a list of dicts produced by
-    analysis.comparisons.compute_external_band; each is overlaid as a
-    contour-only band (median solid line + dashed q_low/q_high lines)
-    in the band's color, with no fill, so our posterior remains
-    the primary visual element.
-
-    Optional `panel_save_paths`: dict mapping panel keys
-    {"cs2", "gamma", "Delta", "d_c"} to file paths.  When given, each
-    panel is also rendered as its own standalone figure (no panel label,
-    no shared-x cropping, individual legend on the c_s^2 panel only) and
-    saved to the corresponding path.  Useful when the LaTeX side wants
-    four separate \\includegraphics arranged with subfigure / subfloat.
-    The composite figure is still produced and (if save_path is given)
-    saved as before; the per-panel files are an extra output.
-
-    Returns (fig, axes).
-    """
-    nB  = _to_np(nB_grid)
-    cs2 = _to_np(cs2_arr).astype(np.float64)
-    g   = np.asarray(gamma_arr, dtype=np.float64)
-    D   = np.asarray(Delta_arr, dtype=np.float64)
-    dc  = np.asarray(dc_arr,    dtype=np.float64)
-    w   = _to_np(weights).astype(np.float64)
-
-    panels = [
-        ("$c_s^2$",                                 cs2,
-         dict(ylim=(-0.02, 1.02),
-              causal=True, conformal_at=1.0/3.0,
-              show_anchors=True, diag_key="cs2",
-              key="cs2")),
-        ("$\\gamma = \\mathrm{d}\\ln P / \\mathrm{d}\\ln\\varepsilon$",
-                                                          g,
-         dict(ylim=(0, None),
-              hline_at=1.0,
-              show_anchors=False, diag_key="gamma",
-              key="gamma")),
-        ("$\\Delta = 1/3 - P/\\varepsilon$",         D,
-         dict(ylim=None,
-              hline_at=0.0,
-              show_anchors=False, diag_key="Delta",
-              key="Delta")),
-        ("$d_c = \\sqrt{\\Delta^2 + (\\Delta^\\prime)^2}$",
-                                                          dc,
-         dict(ylim=(0, None),
-              hline_at=None,
-              show_anchors=False, diag_key="d_c",
-              key="d_c")),
-    ]
-
-    fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), sharex=True)
-    axes_flat = axes.flat
-
-    for ax, (ylabel, arr, opts) in zip(axes_flat, panels):
-        _, _, q_lo, q_hi = _weighted_mean_std_q(
-            arr, w, q_low, q_high)
-        med = _wq_curve(np.asarray(arr, dtype=np.float64), w, 0.50)
-
-        if opts.get("causal", False):
-            _draw_causal_band(ax)
-
-        if opts.get("conformal_at") is not None:
-            ax.axhline(opts["conformal_at"], color="gray", linestyle="--",
-                       linewidth=0.8, alpha=0.5, zorder=1)
-        elif opts.get("hline_at") is not None:
-            ax.axhline(opts["hline_at"], color="gray", linestyle="--",
-                       linewidth=0.8, alpha=0.5, zorder=1)
-
-        ax.fill_between(nB, q_lo, q_hi, color="steelblue", alpha=0.30,
-                        edgecolor="none", label="This work (68% CI)",
-                        zorder=2)
-        ax.plot(nB, med, color="steelblue", linewidth=2.0,
-                label="This work median", zorder=3)
-
-        if opts.get("show_anchors", False) \
-                and nB_known is not None and cs2_known is not None:
-            nB_kn  = _to_np(nB_known)
-            cs2_kn = _to_np(cs2_known)
-            if cs2_err is not None:
-                err = _to_np(cs2_err)
-                ax.errorbar(nB_kn, cs2_kn, yerr=err,
-                            fmt="o", color="red", markersize=7,
-                            markeredgecolor="darkred", markeredgewidth=1.0,
-                            ecolor="darkred", elinewidth=1.4, capsize=4,
-                            capthick=1.4, zorder=20,
-                            label=r"$\chi$EFT anchors")
-            else:
-                ax.scatter(nB_kn, cs2_kn, color="red", s=60, zorder=20,
-                           edgecolor="darkred", linewidth=1.0,
-                           label=r"$\chi$EFT anchors")
-
-        if external_bands:
-            diag_key = opts.get("diag_key")
-            for k, ext_b in enumerate(external_bands):
-                if diag_key is None or diag_key not in ext_b:
-                    continue
-                ext_grid = _to_np(ext_b.get("target_grid", nB))
-                q_lo_e, q_md_e, q_hi_e = ext_b[diag_key]
-                color = ext_b.get("color", f"C{k+2}")
-                lbl   = (ext_b.get("label", f"external {k+1}")
-                         if opts.get("show_anchors", False) else None)
-                ax.plot(ext_grid, q_lo_e, color=color, linestyle="--",
-                        linewidth=1.5, alpha=0.9, zorder=4)
-                ax.plot(ext_grid, q_hi_e, color=color, linestyle="--",
-                        linewidth=1.5, alpha=0.9, zorder=4)
-                ax.plot(ext_grid, q_md_e, color=color, linestyle="-",
-                        linewidth=1.8, alpha=0.95, zorder=4, label=lbl)
-
-        ax.set_ylabel(ylabel, fontsize=12)
-        ax.grid(True, alpha=0.3)
-        if opts.get("ylim") is not None:
-            yl = opts["ylim"]
-            ax.set_ylim(bottom=yl[0], top=yl[1])
-
-    for ax in axes[-1, :]:
-        ax.set_xlabel(r"$n_B / n_0$", fontsize=12)
-    for ax_i, ax in enumerate(axes_flat_for_labels := list(axes.flat)):
-        ax.text(0.03, 0.97, f"({chr(ord('a') + ax_i)})",
-                transform=ax.transAxes, ha="left", va="top",
-                fontsize=12, fontweight="bold")
-
-    _handles, _labels = axes[0, 0].get_legend_handles_labels()
-    axes[0, 1].legend(_handles, _labels, fontsize=9, loc="upper right",
-                      framealpha=0.95)
-
-    fig.tight_layout()
-
-    if save_path:
-        fig.savefig(save_path, dpi=200, bbox_inches="tight")
-        print(f"  Diagnostics 4-panel saved to {save_path}")
-    if panel_save_paths:
-        for (ylabel, arr, opts) in panels:
-            key = opts.get("key")
-            out_path = panel_save_paths.get(key) if key else None
-            if not out_path:
-                continue
-            _save_single_diagnostic_panel(
-                nB, arr, w, ylabel, opts,
-                nB_known=nB_known, cs2_known=cs2_known, cs2_err=cs2_err,
-                external_bands=external_bands,
-                q_low=q_low, q_high=q_high,
-                save_path=out_path,
-                figsize=panel_figsize, label_fontsize=panel_label_fontsize,
-                dpi=panel_dpi, chi_eft_color=panel_chi_eft_color,
-                draw_legend=panel_draw_legend,
-            )
-    return fig, axes
-
-
 def _save_single_diagnostic_panel(nB, arr, w, ylabel, opts,
                                   nB_known=None, cs2_known=None, cs2_err=None,
                                   external_bands=None,
                                   q_low=0.16, q_high=0.84,
                                   save_path=None,
-                                  figsize=(8.5, 5.5), label_fontsize=11,
+                                  figsize=(8.5, 5.5), label_fontsize=15,
                                   dpi=150, chi_eft_color="red",
                                   draw_legend=False,
                                   ax=None):
     """Render one diagnostic panel as a standalone figure (no panel
     letter, own x-axis), and save to ``save_path``.  Used by
-    plot_diagnostics_4panel when panel_save_paths is given.
+    the figures of nature_figures.py.
 
-    The aesthetic deliberately matches eos_EFT_Delta_vs_mu.png so that
-    diagnostics_a_cs2 / diagnostics_b_gamma / diagnostics_d_dc and the
-    Delta(mu_B) figure can sit together in a single LaTeX figure:
+    All panels share one style, so that standalone panels can sit together
+    in a single LaTeX figure:
 
       * same canvas (figsize, default 8.5 x 5.5 in) and same dpi (150),
       * this-work shown as a filled steelblue 68% CI band + a steelblue
@@ -267,9 +94,8 @@ def _save_single_diagnostic_panel(nB, arr, w, ylabel, opts,
         Marczenko diamond in the Delta figure -- a different colour -- is
         distinguishable in the single SHARED legend,
       * no per-panel legend (draw_legend=False); the four panels share
-        one legend built by make_shared_diagnostics_legend().
+        one legend built by add_shared_diagnostics_legend().
     """
-    pct  = int(round((q_high - q_low) * 100))
     if ax is None:
         fig, ax = plt.subplots(figsize=figsize)
         _own_fig = True
@@ -329,6 +155,7 @@ def _save_single_diagnostic_panel(nB, arr, w, ylabel, opts,
 
     ax.set_ylabel(ylabel, fontsize=label_fontsize)
     ax.set_xlabel(r"$n_B / n_0$", fontsize=label_fontsize)
+    ax.tick_params(axis="both", labelsize=15)
     ax.grid(True, alpha=0.3)
     if opts.get("ylim") is not None:
         yl = opts["ylim"]
@@ -356,8 +183,7 @@ def _shared_diagnostics_handles(external_bands=None,
                                                  r"$\Delta_\mathrm{TOV} = "
                                                  r"-0.01 \pm 0.03$")):
     """Build the colour-matched handle list shared by the four diagnostic
-    panels (c_s^2, gamma, d_c, and Delta(mu_B)).  Used by both
-    make_shared_diagnostics_legend (standalone strip) and
+    panels (c_s^2, gamma, d_c, and Delta(mu_B)).  Used by
     add_shared_diagnostics_legend (legend placed on an existing axis)."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
@@ -420,7 +246,7 @@ def add_shared_diagnostics_legend(ax, external_bands=None,
     Parameters
     ----------
     ax : matplotlib Axes to attach the legend to (e.g. ax_D).
-    external_bands : the same band dicts passed to plot_diagnostics_4panel.
+    external_bands : the band dicts from compute_external_band.
     loc, ncol, fontsize, framealpha, **legend_kw : forwarded to ax.legend.
 
     Returns
@@ -439,106 +265,6 @@ def add_shared_diagnostics_legend(ax, external_bands=None,
     )
     return ax.legend(handles=handles, loc=loc, ncol=ncol,
                      fontsize=fontsize, framealpha=framealpha, **legend_kw)
-
-
-def make_shared_diagnostics_legend(save_path,
-                                   external_bands=None,
-                                   include_chi_eft=True,
-                                   include_conformal=True,
-                                   include_mu_tov=True,
-                                   include_marczenko=True,
-                                   chi_eft_color="red",
-                                   marczenko_color="tab:green",
-                                   marczenko_label=(r"Marczenko+23: "
-                                                    r"$\Delta_\mathrm{TOV} = "
-                                                    r"-0.01 \pm 0.03$"),
-                                   ncol=4, figsize=(12.0, 0.9), fontsize=9,
-                                   dpi=150):
-    """
-    Build the shared four-panel legend as its own little strip image
-    (an alternative to add_shared_diagnostics_legend, which puts the
-    same legend directly on the Delta panel).  Colour conventions match
-    _save_single_diagnostic_panel and the Delta(mu_B) cell.
-
-    Returns save_path (for convenience).
-    """
-    handles = _shared_diagnostics_handles(
-        external_bands=external_bands,
-        include_chi_eft=include_chi_eft,
-        include_conformal=include_conformal,
-        include_mu_tov=include_mu_tov,
-        include_marczenko=include_marczenko,
-        chi_eft_color=chi_eft_color,
-        marczenko_color=marczenko_color,
-        marczenko_label=marczenko_label,
-    )
-    fig = plt.figure(figsize=figsize)
-    fig.legend(handles=handles, loc="center", ncol=ncol,
-               fontsize=fontsize, framealpha=0.95,
-               handlelength=1.8, handletextpad=0.5,
-               columnspacing=1.4, labelspacing=0.5)
-    fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
-    plt.close(fig)
-    print(f"  shared diagnostics legend saved to {save_path}")
-    return save_path
-
-
-def plot_P_eps_band(P_arr, eps_arr, weights, eps_grid=None,
-                    save_path=None,
-                    title=r"Pressure-energy density posterior",
-                    q_low=0.16, q_high=0.84):
-    """
-    Weighted posterior P(eps) band.  Each sample's (eps, P) is
-    interpolated onto a common log-spaced eps grid before pointwise
-    quantiles are computed.
-
-    Returns (fig, ax).
-    """
-    P   = _to_np(P_arr).astype(np.float64)
-    eps = _to_np(eps_arr).astype(np.float64)
-    w   = _to_np(weights).astype(np.float64)
-    N = P.shape[0]
-
-    if eps_grid is None:
-        eps_lo = float(np.percentile(eps[:, 0],  90))
-        eps_hi = float(np.percentile(eps[:, -1], 10))
-        if eps_hi <= eps_lo:
-            eps_lo, eps_hi = float(eps.min()), float(eps.max())
-        eps_grid = np.logspace(np.log10(eps_lo), np.log10(eps_hi), 200)
-
-    L = len(eps_grid)
-    P_on_grid = np.full((N, L), np.nan)
-    for n in range(N):
-        e_n, p_n = eps[n], P[n]
-        order = np.argsort(e_n)
-        e_n, p_n = e_n[order], p_n[order]
-        valid = (eps_grid >= e_n.min()) & (eps_grid <= e_n.max())
-        if not valid.any():
-            continue
-        P_on_grid[n, valid] = np.interp(eps_grid[valid], e_n, p_n)
-
-    pct = int(round((q_high - q_low) * 100))
-    q_lo = _wq_curve(P_on_grid, w, q_low)
-    q_md = _wq_curve(P_on_grid, w, 0.50)
-    q_hi = _wq_curve(P_on_grid, w, q_high)
-
-    fig, ax = plt.subplots(figsize=(9, 6))
-    ax.fill_between(eps_grid, q_lo, q_hi, color="steelblue", alpha=0.35,
-                    label=f"{pct}% CI")
-    ax.plot(eps_grid, q_md, color="darkblue", linewidth=2.0, label="Median")
-
-    ax.set_xscale("log")
-    ax.set_yscale("log")
-    ax.set_xlabel(r"$\varepsilon$ [MeV/fm$^3$]", fontsize=12)
-    ax.set_ylabel(r"$P$ [MeV/fm$^3$]",          fontsize=12)
-    ax.grid(True, alpha=0.3, which="both")
-    ax.legend(fontsize=10, loc="best", framealpha=0.95)
-    fig.tight_layout()
-
-    if save_path:
-        fig.savefig(save_path, dpi=200, bbox_inches="tight")
-        print(f"  P-eps band saved to {save_path}")
-    return fig, ax
 
 
 def merge_pulsar_legend(ax, handles=None, labels=None, handler_map=None):
@@ -588,19 +314,22 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
 
     observed_pulsars : optional list of dicts with keys
         {"name", "M_obs", "sigma_M", "R_obs", "sigma_R"}
+        and the optional display keys "idx", "tier",
+        "label_offset" and "dy" (vertical offset of the drawn
+        marker only, for legibility).
         -- the same schema used by the reweighter -- to overlay
         NICER measurements.
 
     external_bands : optional list of dicts produced by
         analysis.comparisons.compute_external_M_R_band; each is
-        overlaid as a contour-only band (median solid line + dashed
-        q_low/q_high lines) in the band's color, no fill.
+        overlaid as a filled band (alpha 0.18) with a dashed median
+        line in the band's color.
 
     min_weight_frac : float in [0, 1].  At each M on the grid, the
         weighted fraction of samples whose stable branch reaches M is
         computed; when this fraction falls below min_weight_frac, the
         band is masked at that M (NaN-filled and dropped from the
-        figure).  Default 0.05.  Prevents the high-mass tail from being
+        figure).  Default 0.30.  Prevents the high-mass tail from being
         contaminated by the handful of samples whose M_TOV reaches
         far above the bulk -- the typical cause of high-mass band
         instability.  Set to 0 to disable the mask.
@@ -644,9 +373,10 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
     else:
         fig = ax.figure
         _own_fig = False
-    ax.fill_betweenx(M_grid, q_lo, q_hi, color="steelblue", alpha=0.35,
-                     label=f"{pct}% CI")
-    ax.plot(q_md, M_grid, color="darkblue", linewidth=2.0, label="Median")
+    ax.fill_betweenx(M_grid, q_lo, q_hi, color="steelblue", alpha=0.30,
+                     label=f"This work ({pct}% CI)")
+    ax.plot(q_md, M_grid, color="steelblue", linewidth=2.0,
+            label="This work median")    
 
     if external_bands:
         for k, ext_b in enumerate(external_bands):
@@ -655,8 +385,9 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
             ext_M = _to_np(ext_b["M_grid"])
             R_lo, R_md, R_hi = (np.array(a, dtype=np.float64)
                                 for a in ext_b["R"])
-            # Same support threshold as the posterior band, so the two
-            # are drawn on the same footing.
+            # Same support threshold as the posterior band, so the two are
+            # drawn wherever a comparable fraction of each ensemble reaches
+            # that mass rather than on different footings.
             ext_frac = ext_b.get("weight_frac")
             if ext_frac is not None and float(min_weight_frac) > 0:
                 ext_mask = _to_np(ext_frac) < float(min_weight_frac)
@@ -665,12 +396,10 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
                 R_hi[ext_mask] = np.nan
             color = ext_b.get("color", f"C{k+2}")
             lbl   = ext_b.get("label", f"external {k+1}")
-            ax.plot(R_lo, ext_M, color=color, linestyle="--",
-                    linewidth=1.5, alpha=0.9, zorder=4)
-            ax.plot(R_hi, ext_M, color=color, linestyle="--",
-                    linewidth=1.5, alpha=0.9, zorder=4)
-            ax.plot(R_md, ext_M, color=color, linestyle="-",
-                    linewidth=1.8, alpha=0.95, zorder=4, label=lbl)
+            ax.fill_betweenx(ext_M, R_lo, R_hi, color=color,
+                             alpha=0.18, edgecolor="none", zorder=4)
+            ax.plot(R_md, ext_M, color=color, linestyle="--",
+                    linewidth=1.5, alpha=0.95, zorder=5, label=lbl)
     if observed_pulsars:
         from matplotlib.lines import Line2D
         _COND_COLOR  = "darkred"
@@ -682,7 +411,12 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
             tier = p.get("tier", "conditioning")
             is_cond = (tier != "crosscheck")
             color   = _COND_COLOR if is_cond else _CHECK_COLOR
-            ax.errorbar(p["R_obs"], p["M_obs"],
+            # "dy": display-only vertical offset.  Several NICER
+            # measurements sit at almost the same mass, so their radius
+            # error bars would be drawn on top of one another; a small
+            # offset separates them.  R, sigma_R and sigma_M are untouched.
+            M_plot  = float(p["M_obs"]) + float(p.get("dy", 0.0))
+            ax.errorbar(p["R_obs"], M_plot,
                         xerr=float(p["sigma_R"]), yerr=float(p["sigma_M"]),
                         fmt=("o" if is_cond else "D"),
                         color=color, markersize=12,
@@ -692,13 +426,13 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
                         capthick=1.2, zorder=20)
             offset = p.get("label_offset")
             if offset is None:
-                ax.annotate(str(idx), (p["R_obs"], p["M_obs"]),
+                ax.annotate(str(idx), (p["R_obs"], M_plot),
                             ha="center", va="center",
                             fontsize=7, fontweight="bold",
                             color=("white" if is_cond else color),
                             zorder=21)
             else:
-                ax.annotate(str(idx), (p["R_obs"], p["M_obs"]),
+                ax.annotate(str(idx), (p["R_obs"], M_plot),
                             textcoords="offset points", xytext=offset,
                             ha="center", va="center",
                             fontsize=7, fontweight="bold", color=color,
@@ -713,8 +447,10 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
                         markersize=11),
                  idx, color, is_cond, name))
 
-    ax.set_xlabel(r"$R$ [km]",        fontsize=12)
-    ax.set_ylabel(r"$M / M_\odot$",   fontsize=12)
+    ax.set_xlabel(r"$R$ [km]",        fontsize=15)
+    ax.set_ylabel(r"$M / M_\odot$",   fontsize=15)
+    ax.tick_params(axis="both", labelsize=15)
+    ax.set_ylim(0.45, 2.8)
     ax.grid(True, alpha=0.3)
     from matplotlib.legend_handler import HandlerBase
 
@@ -733,7 +469,7 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
             cy = ydescent + height / 2.0
             marker = _L2D([cx], [cy],
                           marker=("o" if self._is_cond else "D"),
-                          markersize=8,
+                          markersize=11,
                           markerfacecolor=(self._color if self._is_cond
                                            else "white"),
                           markeredgecolor=self._color,
@@ -742,7 +478,7 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
                           transform=trans)
             txt = _Text(cx, cy, str(self._idx),
                         ha="center", va="center",
-                        fontsize=5, fontweight="bold",
+                        fontsize=7, fontweight="bold",
                         color=("white" if self._is_cond else self._color),
                         transform=trans)
             return [marker, txt]
@@ -765,69 +501,15 @@ def plot_M_R_band(M_arr, R_arr, weights, M_grid=None,
     ax._pulsar_legend_handler_map = dict(handler_map)
     ax.legend(handles, labels,
               handler_map=handler_map,
-              fontsize=6, loc="upper left", framealpha=0.9,
-              labelspacing=0.7, handlelength=1.6, handletextpad=0.5,
-              borderpad=0.3, borderaxespad=0.3)
+              fontsize=9, loc="upper left", framealpha=0.9,
+              labelspacing=0.8, handlelength=1.8, handletextpad=0.6,
+              borderpad=0.5, borderaxespad=0.4)
     if _own_fig:
         fig.tight_layout()
 
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches="tight")
         print(f"  M-R band saved to {save_path}")
-    return fig, ax
-
-
-def plot_pt_peak_distribution(diag, save_path=None,
-                              title="Speed-of-sound peak posterior"):
-    """
-    2D weighted scatter of (n_peak, c_s^2_peak) per sample, colored by
-    importance weight.  Marker size is constant; the alpha rescaling and
-    color make heavy-weight samples visually dominant.
-
-    The annotation in the upper-right reports P_PT, the weighted fraction
-    of samples whose c_s^2 dips below `threshold` inside `window`.
-
-    Returns (fig, ax).
-    """
-    n_peak   = diag["peak_n"]
-    cs2_peak = diag["peak_cs2"]
-    w        = diag["weights"]
-    P_PT     = diag["P_PT"]
-    th       = diag["threshold"]
-    win      = diag["window"]
-
-    fig, ax = plt.subplots(figsize=(9, 6))
-    _draw_causal_band(ax, edges=False)
-    ax.axhline(1.0 / 3.0, color="gray", linestyle="--",
-               linewidth=0.8, alpha=0.5, zorder=1)
-    if w.max() > 0:
-        sizes = 8.0 + 200.0 * (w / w.max())
-    else:
-        sizes = np.full_like(w, 30.0)
-
-    sc = ax.scatter(n_peak, cs2_peak, s=sizes, c=w, cmap="viridis",
-                    alpha=0.65, edgecolor="darkblue", linewidth=0.3,
-                    zorder=3)
-    cb = fig.colorbar(sc, ax=ax)
-    cb.set_label("Importance weight", fontsize=10)
-
-    note = (f"$P_\\mathrm{{PT}}$ = {P_PT:.3f}\n"
-            f"(threshold $c_s^2 < {th:.2f}$\n"
-            f"in $n_B/n_0 \\in [{win[0]:.1f}, {win[1]:.1f}]$)")
-    ax.text(0.97, 0.97, note, transform=ax.transAxes,
-            ha="right", va="top", fontsize=10,
-            bbox=dict(boxstyle="round,pad=0.4",
-                      facecolor="white", edgecolor="gray", alpha=0.9))
-
-    ax.set_xlabel(r"$n_B^\mathrm{peak} / n_0$", fontsize=12)
-    ax.set_ylabel(r"$c_s^{2,\,\mathrm{peak}}$", fontsize=12)
-    ax.set_ylim(0.0, 1.02)
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
-
-    if save_path:
-        fig.savefig(save_path, dpi=200, bbox_inches="tight")
-        print(f"  Peak-distribution plot saved to {save_path}")
     return fig, ax
 
 
@@ -1035,3 +717,89 @@ def plot_training_curves(log, save_path=None,
             print(f"  Training curves saved to {save_path}")
 
     return fig, (ax1, ax2)
+
+
+def plot_training_curves_all(logs, save_path=None,
+                             columns=("epoch", "train_loss", "val_loss"),
+                             colors=(_TC_TRAIN, _TC_VAL, _TC_BEST),
+                             y_label=r"MSE loss (EOS DDPM)",
+                             main_ylim=(0.042, 0.10),
+                             inset_ylim=(0.042, 0.30),
+                             inset_xmax=15,
+                             inset_rect=(0.25, 0.41, 0.30, 0.32),
+                             figsize=(3.5, 2.9),
+                             dpi=300):
+    """
+    Validation loss of several training runs in one panel, with the thin
+    curves of the corresponding training losses, a star on the best (EMA)
+    validation epoch of each run and an inset magnifying the first
+    `inset_xmax` epochs at full range.
+
+    Parameters
+    ----------
+    logs      : dict {label: path to the epoch-level CSV log of one run}, in
+                the order the runs are drawn.
+    save_path : if given, write the figure there; the parent directory is
+                created if it does not exist.
+    columns   : (epoch, train, val) column names in the logs.
+
+    Rows are de-duplicated on epoch as in plot_training_curves, and the style
+    is the same.  Returns (fig, ax, best), with best = {label: (best validation
+    loss, its epoch)}.
+    """
+    c_ep, c_train, c_val = columns
+    runs, best = {}, {}
+    for label, log in logs.items():
+        rec = np.genfromtxt(log, delimiter=",", names=True)
+        ep_all = np.asarray(rec[c_ep], dtype=np.float64)
+        _, first_in_reversed = np.unique(ep_all[::-1], return_index=True)
+        keep = np.sort(len(ep_all) - 1 - first_in_reversed)
+        epochs = ep_all[keep]
+        train  = np.asarray(rec[c_train], dtype=np.float64)[keep]
+        val    = np.asarray(rec[c_val], dtype=np.float64)[keep]
+        k = int(np.argmin(val))
+        runs[label] = (epochs, train, val)
+        best[label] = (float(val[k]), int(epochs[k]))
+
+    with plt.rc_context(_TC_RC):
+        fig, ax = plt.subplots(figsize=figsize)
+        axins = ax.inset_axes(list(inset_rect))
+        for (label, (epochs, train, val)), color in zip(runs.items(), colors):
+            ax.plot(epochs, train, color=color, lw=0.6, alpha=0.35, zorder=2)
+            ax.plot(epochs, val, color=color, lw=1.0, zorder=3)
+            ax.plot(best[label][1], best[label][0], marker="*", ms=9, color=color,
+                    mec="k", mew=0.4, ls="-", lw=1.0, zorder=5,
+                    label=f"{label}  (best {best[label][0]:.4f}, ep {best[label][1]})")
+            axins.plot(epochs, train, color=color, lw=0.6, alpha=0.35)
+            axins.plot(epochs, val, color=color, lw=0.8)
+        ax.plot([], [], color="0.6", lw=0.6, alpha=0.6, label="Train loss")
+
+        ax.set_ylabel(y_label, fontsize=8)
+        ax.set_xlabel("Epoch")
+        ax.set_yscale("log")
+        ax.set_ylim(*main_ylim)
+        ax.yaxis.set_major_locator(
+            ticker.LogLocator(base=10, subs=(4, 5, 6, 8, 10)))
+        ax.yaxis.set_major_formatter(ticker.FormatStrFormatter("%.3f"))
+        ax.yaxis.set_minor_formatter(ticker.NullFormatter())
+        ax.legend(loc="upper right", framealpha=0.9, edgecolor="none",
+                  title="Val loss, best EMA epoch", title_fontsize=5)
+
+        axins.set_xlim(0, inset_xmax)
+        axins.set_ylim(*inset_ylim)
+        axins.set_yscale("log")
+        axins.tick_params(labelsize=5)
+        axins.set_title("Early epochs", fontsize=5, pad=2)
+        axins.yaxis.set_major_locator(
+            ticker.LogLocator(base=10, subs=(1, 2, 5)))
+        axins.yaxis.set_major_formatter(ticker.FormatStrFormatter("%.2f"))
+        axins.yaxis.set_minor_formatter(ticker.NullFormatter())
+
+        if save_path:
+            parent = os.path.dirname(save_path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+            print(f"  Training curves saved to {save_path}")
+
+    return fig, ax, best

@@ -101,27 +101,31 @@ unconditioned "prior" variant and is not used by default.
 
 ---
 
-## 4. NICER mass–radius posteriors  →  `external/zenodo_J0740/`, `external/zenodo_J0437/`, `external/zenodo_J0437_miller/`
+## 4. NICER mass–radius posteriors  →  `external/zenodo_J0740/`, `external/zenodo_J0437/`, `external/zenodo_J0437_miller/`, `external/zenodo_J0614/`, `external/zenodo_614_Miller/`
 
-**Only needed for the KDE / tier-2 reweighting** (`apply_kde_nicer.py`)
-and the Miller robustness variant. The **baseline** `run_sampling.py` uses
-summary-Gaussian NICER likelihoods with hard-coded numbers and needs **none** of
-these downloads.
+**Needed for the KDE / tier-2 reweighting** (`apply_kde_nicer.py`), which gives
+the headline posterior, and for the data variants (Miller J0437,
+`apply_kde_nicer_J0614.py`). `run_sampling.py` on its own uses summary-Gaussian
+NICER likelihoods with hard-coded numbers and needs **none** of these downloads.
 
 | Pulsar (analysis) | Zenodo DOI | Download | Extract & place at |
 |-------------------|-----------|----------|--------------------|
 | J0740+6620 (Salmi et al. 2024) | 10.5281/zenodo.10519473 | `mr_samples_and_contours.tar.gz` | `external/zenodo_J0740/J0740_gamma_NxX_lp40k_se001_mrsamples_post_equal_weights.dat` |
 | J0437−4715 (Choudhury et al. 2024) | 10.5281/zenodo.13766753 | `PSR_J0437_4715_NICER_XPSI_analysis.tar.gz` (7.6 GB) | `external/zenodo_J0437/nlive20000_expf3.3_noCONST_noMM_tol0.1post_equal_weights.dat` |
 | J0437−4715 (Miller et al. 2025, robustness variant only) | 10.5281/zenodo.17833896 | `J0437_NICER_RM.txt` (222 MB) | `external/zenodo_J0437_miller/J0437_NICER_RM.txt` |
+| J0614−3329 (Mauviard et al. 2025, data variant only) | 10.5281/zenodo.15603406 | `Headline_Contours_and_Samples.tar.gz` | `external/zenodo_J0614/Headline_Contours_and_Samples.tar.gz` (`apply_kde_nicer_J0614.py` extracts the samples file on first use) |
+| J0614−3329 (Miller et al. 2026, data variant only) | 10.5281/zenodo.22131748 | `J0614_NICER_rm.txt` | `external/zenodo_614_Miller/J0614_NICER_rm.txt` |
 | J0030+0451 (Miller et al. 2019) | — | — | Summary Gaussian, hard-coded in `eos_sampling/astro_configs.py`; no download |
 
 Records:
 - https://zenodo.org/records/10519473  (Salmi J0740)
 - https://zenodo.org/records/13766753  (Choudhury J0437)
 - https://zenodo.org/records/17833896  (Miller J0437)
+- https://zenodo.org/records/15603406  (Mauviard J0614)
+- https://zenodo.org/records/22131748  (Miller J0614)
 
 The exact `.dat` basenames above are what `eos_sampling/astro_configs.py`
-expects; the Salmi and Choudhury files live **inside** their tar archives. For
+expects (the J0614 paths are set in `apply_kde_nicer_J0614.py`); the Salmi and Choudhury files live **inside** their tar archives. For
 J0437, `nlive20000_..._post_equal_weights.dat` sits under
 `CST_PDT/CST_PDT_outputs/3C50_BKG_AGN_smooth_3sigma_hiMN_lowXPSI_res/` inside that
 7.6 GB archive; the *identical* headline M–R samples are also provided as
@@ -133,24 +137,44 @@ what's listed, either rename it or update the `samples_path` field in
 
 ---
 
-## 5. Annala et al. 2023 comparison ensembles  →  `external/annala2023_GP/`, `external/annala2023_C4/`
+## 5. Annala et al. 2023 comparison ensembles  →  `external/annala2023_GP/`, `external/annala2023_C4/C4/`
 
-**Only needed for the literature-comparison figures** (`analysis/comparisons.py`,
-used by `nature_figures.py`). Loaded by explicit path, so the exact folder is up
-to you — the suggestion below matches nothing hard-coded.
+**Needed for the comparison with Annala et al. 2023**: `apply_pqcd_annala_gp.py`
+and the analysis notebook. The code reads them from the paths below.
 
 - **GP ensemble** — Zenodo DOI 10.5281/zenodo.10101447 ("GP ensemble of neutron
-  star equations of state"). File: `EoS_ensemble.pickle`. Pass its path to
-  `comparisons.load_annala_ensemble()`.
+  star equations of state"). Place `EoS_ensemble.pickle` at
+  `external/annala2023_GP/EoS_ensemble.pickle`.
   https://zenodo.org/records/10101447
 - **Interpolation (C4) ensemble** — Zenodo DOI 10.5281/zenodo.10102436
   ("Ensembles for neutron-star-matter equation-of-state interpolations").
-  Provides `n_long_grid.npy` at the top level plus `main_text.zip` /
-  `appendix.zip`; unzip to obtain the per-sample `.npy` arrays
-  (`cs2.npy`, `mMax.npy`, `radius_MASS.npy`, `mass_grid.npy`, `Delta.npy`,
-  `gamma.npy`, `dc.npy`). Point `comparisons.load_annala_interpolation_ensemble()`
-  at the directory holding those `.npy` files.
+  Unzip `appendix.zip` and copy its `C4` folder to `external/annala2023_C4/C4/`;
+  put `n_long_grid.npy`, which sits at the top level of the record, into the
+  same folder. The code reads `cs2.npy`, `n_long_grid.npy`, `gamma.npy`,
+  `dc.npy`, `radius_MASS.npy` and `mass_grid.npy` from it.
   https://zenodo.org/records/10102436
+
+---
+
+## 6. Samples of this work (Zenodo)  →  `posteriors/`, `priors/`
+
+Zenodo record of this work (DOI: 10.5281/zenodo.24480776) with the samples behind the
+paper. Unpack it into the repository root, so that `posteriors/` and `priors/`
+sit next to `external/`; the scripts and the analysis notebook read and write
+these two folders. Every file can also be regenerated with the scripts of
+`README_SAMPLING.md`.
+
+| Folder | Files | Written by |
+|--------|-------|------------|
+| `priors/` | `eos_EFT_posterior_L500.pt` — the χEFT-conditioned draws with their stellar-structure solutions and summary-mode weights | `run_sampling.py` |
+| `priors/` | `unconditional_samples.npz` — unconditional draws of the diffusion model | `run_sampling_unconditional.py` |
+| `posteriors/` | `posterior_baseline.pt` (headline), `posterior_plus_J0952.pt`, `posterior_J0437_miller.pt`, `posterior_cutoff_450MeV.pt`, `posterior_library_MI_class11.pt`, `posterior_library_MII_class12.pt`, `posterior_library_MIII_class13.pt` | `apply_kde_nicer.py`, `apply_heavy_mass_constraint.py` (production runs of `README_SAMPLING.md`) |
+| `posteriors/` | `posterior_pqcd_at_8n0.pt` | `apply_pqcd_termination.py` |
+| `posteriors/` | `posterior_J0614_mauviard_replaces_J0437.pt`, `posterior_J0614_miller_replaces_J0437.pt`, `posterior_plus_J0614_mauviard.pt`, `posterior_plus_J0614_miller.pt` | `apply_kde_nicer_J0614.py` |
+
+The Gaussian-process pQCD scores read by the notebook, `priors/gp_pqcd_scores.npz`
+and `priors/gp_pqcd_scores_shifted.npz`, are not in the record: make them with
+`python apply_pqcd_annala_gp.py` (needs §3 and §5; a few minutes).
 
 ---
 
@@ -161,21 +185,27 @@ external/
 ├── zenodo_15407795/
 │   ├── eos_marginalization.py
 │   └── eos_extensions_s-G-1p25-0p25_l-U-1-20_meancs2-G-0.3-0.3_pQCD-25-40.h5
-├── zenodo_J0740/            # KDE workflow only
+├── zenodo_J0740/            # KDE workflow
 │   └── J0740_gamma_NxX_lp40k_se001_mrsamples_post_equal_weights.dat
-├── zenodo_J0437/            # KDE workflow only
+├── zenodo_J0437/            # KDE workflow
 │   └── nlive20000_expf3.3_noCONST_noMM_tol0.1post_equal_weights.dat
-├── zenodo_J0437_miller/     # robustness variant only
+├── zenodo_J0437_miller/     # data variant only
 │   └── J0437_NICER_RM.txt
-├── annala2023_GP/           # comparison figures only
+├── zenodo_J0614/            # data variant only
+│   └── Headline_Contours_and_Samples.tar.gz
+├── zenodo_614_Miller/       # data variant only
+│   └── J0614_NICER_rm.txt
+├── annala2023_GP/           # comparison with Annala et al.
 │   └── EoS_ensemble.pickle
-└── annala2023_C4/           # comparison figures only
-    ├── n_long_grid.npy
-    ├── cs2.npy, gamma.npy, Delta.npy, dc.npy, mMax.npy, radius_MASS.npy, mass_grid.npy
+└── annala2023_C4/           # comparison with Annala et al.
+    └── C4/
+        └── cs2.npy, n_long_grid.npy, gamma.npy, dc.npy, radius_MASS.npy, mass_grid.npy
 ```
 
 `analysis/chEFT/` additionally holds `all_matter_data_high_density.csv`,
 `pressure_cs2_samples.csv`, and the regenerated `*.npy` from Section 2.
+`posteriors/` and `priors/` (Section 6) sit next to `external/` in the
+repository root.
 
 ---
 
@@ -185,8 +215,12 @@ external/
 |------|-------|
 | Regenerate χEFT anchors | §0 packages, §1 `all_matter_data_high_density.csv`, then §2 |
 | Baseline sampling + reweighting (`run_sampling.py`) | §2 anchors, §3 pQCD |
-| KDE NICER upgrade (`apply_kde_nicer.py`) | §3 pQCD, §4 NICER posteriors |
-| Comparison figures | §5 Annala ensembles |
+| KDE NICER upgrade (`apply_kde_nicer.py`) | §4 NICER posteriors |
+| pQCD at the end of the grid (`apply_pqcd_termination.py`) | §3 pQCD |
+| GP pQCD scores (`apply_pqcd_annala_gp.py`) | §3 pQCD, §5 GP ensemble |
+| J0614 data variant (`apply_kde_nicer_J0614.py`) | §4 NICER posteriors, including J0614 |
+| Unconditional draws (`run_sampling_unconditional.py`) | the trained model in `checkpoints/` only |
+| Analysis notebook | §2 χEFT `.npy`, §5 Annala ensembles, §6 samples (or the runs above), the GP pQCD scores |
 | PNM validation figure | §1 `pressure_cs2_samples.csv` |
 
 ## Please cite
@@ -195,5 +229,6 @@ BUQEYE nuclear-matter-convergence (Drischler et al., PRC 102, 054315 (2020);
 PRL 125, 202702 (2020)); Komoltsev, Gorda & Kurkela — Zenodo 10.5281/zenodo.15407795;
 Salmi et al. 2024 (J0740, Zenodo 10.5281/zenodo.10519473); Choudhury et al. 2024
 (J0437, Zenodo 10.5281/zenodo.13766753); Miller et al. 2025 (J0437, Zenodo
-10.5281/zenodo.17833896); Annala et al. 2023 (Zenodo 10.5281/zenodo.10101447 and
+10.5281/zenodo.17833896); Mauviard et al. 2025 (J0614, Zenodo 10.5281/zenodo.15603406);
+Miller et al. 2026 (J0614, Zenodo 10.5281/zenodo.22131748); Annala et al. 2023 (Zenodo 10.5281/zenodo.10101447 and
 10.5281/zenodo.10102436).

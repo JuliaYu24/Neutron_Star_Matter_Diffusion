@@ -65,11 +65,6 @@ four attention heads, kernel size 7, dropout 0.1; \(\approx\!1.94\times10^{7}\)
 parameters) and is recorded inside every checkpoint. Change it there, not through
 `train()`.
 
-> Not active as shipped: `val_fraction` is unused (validation is taken from the
-> `val/` folder, not split from training), and `n_train_per_class` /
-> `n_val_per_class` are accepted but not applied by the loader. Ignore these
-> unless you wire them in.
-
 ## Outputs (written to `checkpoint_dir`)
 
 | File | When | Contents | Use |
@@ -102,5 +97,5 @@ with a different `epochs` redefines the decay curve. Resume only from an
 The baseline model \(M_0\) was trained for 100 epochs with `batch_size=120`,
 `lr=1e-4`, `weight_decay=1e-4`, `ema_decay=0.9999`, `warmup_epochs=2`, `T=1000`,
 and a fixed seed; the fiducial weights are the lowest-validation-loss EMA snapshot
-(`eos_ddpm_best.pt`). Set `batch_size=120` to match the published run (the shipped
-default is 256).
+(`eos_ddpm_best.pt`). `run_training.py` passes `batch_size=120`, as in the published
+run (the default of `train()` is 256).

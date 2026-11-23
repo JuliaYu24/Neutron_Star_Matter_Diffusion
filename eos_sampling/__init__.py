@@ -14,9 +14,6 @@ Authors: H. Alharazin, J. Yu. Panteleeva
 from .conditioning import build_conditioning
 from .postprocess  import (denormalize_and_summarize,
                            filter_causal, summarize)
-from .plotting     import (plot_results,
-                           plot_nested_posteriors,
-                           plot_prior_vs_posterior)
 from .sampler      import sample_ddpm
 from .reweighting  import importance_weights
 from .pqcd         import pqcd_term, pqcd_log_likelihood

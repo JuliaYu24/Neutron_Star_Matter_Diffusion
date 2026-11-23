@@ -145,7 +145,7 @@ PQCD_CONFIG = {
     "n_T_over_n0":   "n_TOV",
 }
 
-SAVE_PREFIX = f"analysis/res_finale_baseline/eos_EFT_posterior_L{LAMBDA}"
+SAVE_PREFIX = f"priors/eos_EFT_posterior_L{LAMBDA}"
 
 
 if __name__ == "__main__":
@@ -155,12 +155,20 @@ if __name__ == "__main__":
         cs2_known          = cs2_known,
         cs2_sigma          = cs2_sigma,
         cs2_cov            = cs2_cov,
-        checkpoint_path    = "checkpoints/eos_ddpm_best.pt",
+        # The shipped baseline model; a model trained with run_training.py
+        # is checkpoints/eos_ddpm_best.pt.
+        checkpoint_path    = "checkpoints/eos_ddpm_best_base_line.pt",
         n_samples          = 100000,
         batch_size         = 500,
         seed               = 43,
         enforce_causality  = True,
         cs2_bounds         = (0.0, 1.0),
+        # Tolerance of the causality filter: five times the measured noise
+        # of the network on a plateau (0.003).  Draws that leave [0, 1] by
+        # less than this are kept and clipped to [cs2_floor, 1]; draws
+        # inside [0, 1] are kept exactly as drawn.  0.0 = strict filter.
+        cs2_tolerance      = 0.015,
+        cs2_floor          = 1.0e-3,
         astro_config       = ASTRO_CONFIG,
         reweighting_config = REWEIGHTING_CONFIG,
         pqcd_config        = PQCD_CONFIG,     # None disables pQCD

@@ -11,7 +11,7 @@ Two release formats are supported:
      Loaded by load_annala_interpolation_ensemble.
 
 Both feed into compute_external_band / compute_external_M_R_band and
-overlay automatically through plot_diagnostics_4panel and plot_M_R_band.
+overlay through nature_figures.figure_diag_mr_2x2 and plot_M_R_band.
 
 """
 
@@ -223,7 +223,7 @@ def compute_external_band(ext, q_low=0.16, q_high=0.84,
     """
     Convert the dict returned by load_annala_ensemble or
     load_annala_interpolation_ensemble into a band dict suitable for
-    the external_bands argument of plot_diagnostics_4panel.
+    the external_bands argument of nature_figures.figure_diag_mr_2x2.
 
     For each diagnostic (gamma, Delta, d_c), the function uses the
     published per-sample curves when they exist on the loaded ext dict
@@ -372,12 +372,12 @@ def load_annala_interpolation_ensemble(dir_path,
         _OPTIONAL_NPY.
     target_nB_grid : (L,) array
         Our n_B / n_0 grid.  Pass out['nB_grid'].
-    eps_ref_native, P_ref_native : float or None   [PREFERRED]
-        Thermodynamic reference point (MeV/fm^3) at nB_ref_native --
-        i.e. at the FIRST IN-RANGE TARGET-GRID POINT, the density where
+    eps_ref_native, P_ref_native : float or None
+        Thermodynamic reference point (MeV/fm^3) at nB_ref_native,
+        i.e. at the first in-range target-grid point, the density where
         Annala's supported range begins (~1.03 n_s for the C4 grid).
         When supplied (and the native grid starts above target[0]), the
-        Heun integration runs over Annala's supported range ONLY and is
+        Heun integration runs over Annala's supported range only and is
         anchored here, so no assumption about c_s^2 below 1 n_s enters.
         These are the exact npe-mu beta-equilibrium (eps, P) on the same
         chi-EFT curve that defines eps_ref/P_ref, obtained from
@@ -389,12 +389,12 @@ def load_annala_interpolation_ensemble(dir_path,
         first in-range target point; if they differ by more than a
         fraction of a grid cell the loader raises, because the grid
         changed and the anchor would otherwise be applied at the wrong
-        density (exactly the class of bug this replaced).  Re-run
-        extract_anchor_1n0.py with the new grid if that happens.
+        density.  Re-run extract_anchor_1n0.py with the new grid if
+        that happens.
     eps_ref, P_ref : float
         Thermodynamic reference point (MeV/fm^3) at target_nB_grid[0]
         (0.5 n_s).  Pass out['ref_point']['eps_ref'] / ['P_ref'].
-        Used as the FALLBACK anchor when eps_ref_native/P_ref_native are
+        Used as the anchor when eps_ref_native/P_ref_native are
         not supplied: the integration then starts at target[0] and the
         sub-Annala gap [target[0], native_min) is bridged with a chi-EFT
         c_s^2 curve (see low_density_cs2).  Correct to a few percent, but
@@ -402,16 +402,17 @@ def load_annala_interpolation_ensemble(dir_path,
         already covers target[0] (no out-of-range points) this is simply
         the boundary condition and no bridging occurs.
 
-        Do NOT integrate the in-range subgrid while feeding it the
-        target[0] (0.5 n_s) reference: that applies the 0.5-n_s constant
-        at ~1 n_s, roughly halving eps and mu_B across the ensemble and
-        corrupting mu_B = (eps+P)/n_B and every mu-based diagnostic
-        (p/p_free, Delta(mu_B), the recomputed Delta band).  Both paths
-        below apply their anchor at the density it belongs to.
+        The target[0] (0.5 n_s) reference must not be used to integrate
+        the in-range subgrid alone: that would apply the 0.5-n_s constant
+        at ~1 n_s, which roughly halves eps and mu_B = (eps+P)/n_B across
+        the ensemble and distorts every mu-based diagnostic (p/p_free,
+        Delta(mu_B), the recomputed Delta band).  Both paths of the
+        loader apply their anchor at the density it belongs to.
     low_density_cs2 : (L,) array or None
-        FALLBACK only (ignored when eps_ref_native/P_ref_native are
-        given).  Shared low-density (chi-EFT) c_s^2 on target_nB_grid,
-        used to bridge the [target[0], native_min) gap.  Below ~1 n_s all
+        Only used without the native anchor (ignored when
+        eps_ref_native/P_ref_native are given).  Shared low-density
+        (chi-EFT) c_s^2 on target_nB_grid, used to bridge the
+        [target[0], native_min) gap.  Below ~1 n_s all
         these ensembles share the same chi-EFT outer core, so a natural
         choice is this work's median c_s^2, e.g.
             low_density_cs2 = np.nanmedian(_to_np(samples_phys), axis=0)
@@ -557,7 +558,7 @@ def load_annala_interpolation_ensemble(dir_path,
             print(f"    anchoring C4 at its first in-range target point "
                   f"{float(tgt_in[0]):.4f} n_s with exact chi-EFT beta-eq "
                   f"reference eps={eps_ref_native:.3f}, P={P_ref_native:.3f} "
-                  f"MeV/fm^3 (Option B, integrating in-range support only).")
+                  f"MeV/fm^3 (integrating over the in-range support only).")
     else:
         if eps_ref is None or P_ref is None:
             raise ValueError(
@@ -587,7 +588,7 @@ def load_annala_interpolation_ensemble(dir_path,
             if verbose:
                 print(f"    integrating from target[0]={target[0]:.3f} n_s; "
                       f"bridging {first_in} sub-native point(s) below "
-                      f"{n_native.min():.3f} n_s with {gap_src} (Option A).")
+                      f"{n_native.min():.3f} n_s with {gap_src}.")
         P_span, eps_span = compute_P_eps_ensemble(
             cs2_span, tgt_span, eps_ref=eps_ref, P_ref=P_ref, verbose=False)
         P_arr[:, :span_hi]   = P_span
@@ -661,3 +662,125 @@ def load_annala_interpolation_ensemble(dir_path,
         "Delta_published":    Delta_pub if use_published_diagnostics else None,
         "dc_published":       dc_pub    if use_published_diagnostics else None,
     }
+
+TOV_MAX = 8.0              # Gaussian-process draws used: n_TOV <= 8 n0
+CHI2_99 = 15.09            # 99% region of a 5-dimensional Gaussian
+TRAINING_THIN = 10000      # training curves per class used for bands
+
+
+def jx(x, n):
+    return int(np.argmin(np.abs(x - n)))
+
+
+def parabola_peak(n, M, idx):
+    """Vertex of the parabola through (n, M) at idx-1, idx, idx+1."""
+    N, L = M.shape
+    r = np.arange(N)
+    ok = (idx > 0) & (idx < L - 1)
+    i0, i1, i2 = np.clip(idx - 1, 0, L - 1), idx, np.clip(idx + 1, 0, L - 1)
+    x0, x1, x2 = n[i0], n[i1], n[i2]
+    y0, y1, y2 = M[r, i0], M[r, i1], M[r, i2]
+    num = (x1 - x0) ** 2 * (y1 - y2) - (x1 - x2) ** 2 * (y1 - y0)
+    den = (x1 - x0) * (y1 - y2) - (x1 - x2) * (y1 - y0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        xs = x1 - 0.5 * num / den
+    xs = np.where(ok & np.isfinite(xs), np.clip(xs, x0, x2), x1)
+    return xs
+
+
+def interp_loglog(Y, n, idx, nstar):
+    """Y[i] at density nstar[i] by log-log interpolation in the segment
+    around grid index idx[i] (Y > 0)."""
+    N = Y.shape[0]
+    L = n.size
+    j = np.where(nstar < n[idx], idx - 1, idx)
+    j = np.clip(j, 0, L - 2)
+    r = np.arange(N)
+    y0, y1 = Y[r, j], Y[r, j + 1]
+    t = (np.log(nstar) - np.log(n[j])) / (np.log(n[j + 1]) - np.log(n[j]))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = np.exp((1 - t) * np.log(y0) + t * np.log(y1))
+        lin = (1 - t) * y0 + t * y1
+    return np.where((y0 > 0) & (y1 > 0), out, lin)
+
+
+def load_gp(path, scores, x):
+    """Gaussian-process draws of Annala et al. with n_TOV <= TOV_MAX: c_s^2 on
+    the grid x and on their own grid, the quantities at n_TOV, and the
+    likelihoods L (their published astrophysical weights, alone and times the
+    pQCD scores of apply_pqcd_annala_gp.py at each termination density)."""
+    import pandas as pd                                   # noqa: F401
+    with open(path, "rb") as fh:
+        obj = pickle.load(fh)
+    df = [o for o in obj if hasattr(o, "columns")][0] if isinstance(obj, (list, tuple)) else obj
+    n = np.asarray([o for o in obj if not hasattr(o, "columns")][0], float)
+    C = np.stack([np.asarray(c, float) for c in df["cs2"]])
+    E = np.stack([np.asarray(c, float) for c in df["e"]]) * 1000.0
+    P = np.stack([np.asarray(c, float) for c in df["p"]]) * 1000.0
+    M = np.stack([np.asarray(c, float) for c in df["m"]])
+    MU = np.stack([np.asarray(c, float) for c in df["mu"]])
+    ti = np.asarray(df["TOV_index"], int)
+    n_tov = parabola_peak(n, M, ti)
+    fair = (ti < n.size - 1) & (n_tov <= TOV_MAX)
+    idx = np.where(fair)[0]
+    z = np.load(scores)
+    if z["idx"].size != idx.size or np.any(z["idx"] != idx):
+        raise ValueError(f"{scores} does not match the GP draws; rerun apply_pqcd_annala_gp.py")
+    W = {k: np.asarray(df[k], float)[idx] for k in ("X_rays", "r_J0348", "TD_BH", "QCD_10ns")}
+    W = {k: np.where(np.isfinite(v), v, 0.0) for k, v in W.items()}
+    base = W["X_rays"] * W["r_J0348"] * W["TD_BH"]
+
+    def ex(lv):
+        f_ = np.isfinite(lv)
+        return np.where(f_, np.exp(lv - lv[f_].max()), 0.0)
+    cs2 = np.full((idx.size, x.size), np.nan)
+    inr = (x >= n.min()) & (x <= n.max())
+    j = np.clip(np.searchsorted(n, x[inr]) - 1, 0, n.size - 2)
+    t = (x[inr] - n[j]) / (n[j + 1] - n[j])
+    cs2[:, inr] = (1 - t) * C[idx][:, j] + t * C[idx][:, j + 1]
+    ntv = n_tov[idx]
+    k = np.clip(np.searchsorted(n, ntv), 0, n.size - 1)
+    eT = interp_loglog(E[idx], n, k, ntv)
+    pT = interp_loglog(P[idx], n, k, ntv)
+    cT = np.array([np.interp(ntv[i], n, C[idx[i]]) for i in range(idx.size)])
+    muT = np.array([np.interp(ntv[i], n, MU[idx[i]]) for i in range(idx.size)]) * 1000.0
+    L = {"astro": base, "nTOV": base * ex(z["nTOV"]), "8n0": base * ex(z["8n0"]),
+         "10ns": base * ex(z["10ns"]), "published": base * W["QCD_10ns"]}
+    shf = os.path.join(os.path.dirname(scores), "gp_pqcd_scores_shifted.npz")
+    if os.path.exists(shf):                     # pQCD at n_TOV + 1.0, 1.5, 2.5 n_s
+        s_ = np.load(shf)
+        if s_["p15"].size == idx.size:
+            for k_ in ("p10", "p15", "p25"):
+                L[k_] = base * ex(s_[k_])
+    return {"cs2": cs2, "n_tov": ntv, "cT": cT, "DeltaT": 1 / 3 - pT / eT, "L": L,
+            "idx": idx, "n": n, "cs2_native": C[idx], "eT": eT, "pT": pT, "muT": muT}
+
+
+def load_training(train_dir, x, mu, C, nk, rng):
+    """Training library: a thinned sample for bands, the profiles inside the
+    99% chi-EFT region (exact covariance), their class labels and counts, and
+    for every profile its chi^2 distance to the anchors and c_s^2(3 n0)."""
+    Ci = np.linalg.inv(C)
+    aidx = [jx(x, v) for v in nk]
+    j3 = jx(x, 3.0)
+    thin, compat, lab, counts = [], [], [], {}
+    d2_all, c3_all = [], []
+    for k in range(1, 11):
+        m = np.load(os.path.join(train_dir, f"class{k}.npy"), mmap_mode="r", allow_pickle=False)
+        idx = np.sort(rng.choice(m.shape[0], min(TRAINING_THIN, m.shape[0]), replace=False))
+        thin.append(np.asarray(m[idx], dtype=np.float32))
+        c = 0
+        for s0 in range(0, m.shape[0], 25000):
+            cc = np.asarray(m[s0:s0 + 25000], dtype=np.float64)
+            dv = cc[:, aidx] - mu
+            d2 = np.einsum("ij,jk,ik->i", dv, Ci, dv)
+            d2_all.append(d2.astype(np.float32))
+            c3_all.append(cc[:, j3].astype(np.float32))
+            ok = d2 <= CHI2_99
+            if ok.any():
+                compat.append(cc[ok].astype(np.float32))
+                lab.append(np.full(int(ok.sum()), k))
+            c += int(ok.sum())
+        counts[k] = c
+    return (np.vstack(thin), np.vstack(compat), np.concatenate(lab), counts,
+            np.concatenate(d2_all), np.concatenate(c3_all))

@@ -98,8 +98,8 @@ M_MIN_POP = 1.0                     # M_sun
 # -----------------------------------------
 # (eps_ref, P_ref) at nB_grid[0] is deliberately NOT defined in this
 # module.  It must be supplied via guidance_config["eps_ref"] /
-# ["P_ref"], loaded from the chEFT reference-point file
-#   analysis/chEFT/cs2_BETAEQ_Lambda-500_refpoint_n0.080fm3.npz
+# ["P_ref"], loaded from the chEFT reference-point files
+#   analysis/chEFT/cs2_BETAEQ_Lambda-500_refpoint_{mean,sigma,nB}.npy
 # (see run_sampling.py).  A missing value raises immediately
 # instead of silently integrating from a stale built-in default.
 
@@ -882,8 +882,8 @@ def exact_M_R_Lambda(cs2_phys, nB_grid, guidance_config,
         raise ValueError(
             "exact_M_R_Lambda: guidance_config must carry explicit "
             "'eps_ref' and 'P_ref' (MeV/fm^3 at nB_grid[0]).  Load them "
-            "from analysis/chEFT/cs2_BETAEQ_Lambda-500_refpoint_"
-            "n0.080fm3.npz -- there is no built-in default.")
+            "from analysis/chEFT/cs2_BETAEQ_Lambda-500_refpoint_mean.npy "
+            "(see run_sampling.py) -- there is no built-in default.")
 
     P, eps = thermodynamic_integration_np(
         np.asarray(cs2_phys, dtype=np.float64), nB_phys, eps_ref, P_ref)
@@ -926,10 +926,9 @@ def exact_M_R_Lambda(cs2_phys, nB_grid, guidance_config,
 def _stable_branch(M, R, L):
     """
     Keep ONLY points where M equals the running cummax, i.e. strict
-    monotone-non-decreasing.  An older tolerance (M >= cummax - 1e-6)
-    occasionally kept a point just after turnover on a numerically flat
-    shoulder and contaminated M_max; strict equality is conservative
-    and drops such points.
+    monotone-non-decreasing.  A tolerance such as M >= cummax - 1e-6 can
+    keep a point just after the turnover on a numerically flat shoulder
+    and bias M_max; strict equality drops such points.
     """
     finite = np.isfinite(M) & np.isfinite(R)
     if not finite.any():
@@ -1209,9 +1208,9 @@ def _nicer_kde_term(M_s, R_s, pulsars):
                               (with key "kde" -> gaussian_kde)
           "mass_prior"      : {"type": "gaussian", "M": float,
                                                    "sigma": float}
-          "radius_prior"    : {"type": "uniform",
-                               "lo": "R_Schw" or float,
-                               "hi": float}
+          "radius_prior"    : {"type": "uniform_km", ...} or
+                              {"type": "uniform_compactness", ...};
+                              keys as in _radius_prior_log_div
           "mass_likelihood" : {"type": "gaussian", "M": float,
                                                    "sigma": float}
 
@@ -1512,9 +1511,8 @@ def importance_weights(samples_phys, nB_grid, guidance_config,
         (for debugging).  Falls back to serial if joblib is not
         installed.
     pqcd_config : dict or None
-        Optional Komoltsev-Kurkela 2022 pQCD hard-cut config.
-        See eos_sampling.pqcd for keys.  None or {"mode": "none"}
-        disables pQCD -- output matches pre-pQCD behaviour exactly.
+        Config of the Komoltsev+2024 marginalized pQCD likelihood.
+        See eos_sampling.pqcd for keys.  None disables pQCD.
 
     Returns
     -------
@@ -1532,8 +1530,8 @@ def importance_weights(samples_phys, nB_grid, guidance_config,
             "importance_weights: guidance_config must carry explicit "
             "'eps_ref' and 'P_ref' (MeV/fm^3 at the first grid point).  "
             "Load them from analysis/chEFT/cs2_BETAEQ_Lambda-500_"
-            "refpoint_n0.080fm3.npz.  Failing here, before any TOV "
-            "work, on purpose.")
+            "refpoint_mean.npy (see run_sampling.py); checked here, "
+            "before any TOV work.")
     try:
         import torch
         if isinstance(samples_phys, torch.Tensor):
@@ -1808,8 +1806,8 @@ def importance_weights(samples_phys, nB_grid, guidance_config,
     }
 
     # Expose the NICER summary/kde split only when at least one such
-    # pulsar was active in the run -- keeps the output dict tidy when
-    # the user is on pure summary mode (the pre-existing default).
+    # pulsar was active in the run -- keeps the output dict small in
+    # pure summary mode (the default).
     if have_summary_pulsars and have_kde_pulsars:
         _, ESS_nicer_summary = _ess_from_logw(log_L_nicer_summary, N,
                                               context="NICER summary")

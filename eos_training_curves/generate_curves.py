@@ -21,7 +21,8 @@ class _QuotaTag:
 
 _NONPT_QUOTA_FULL = _QuotaTag()
 
-# MUST stay in sync with diagnostics.phase_transition_diagnostic
+# Same rule as analysis.diagnostics.phase_transition_diagnostic(..., brandes_rule=True):
+# the in-window minimum lies below threshold, at higher density than the in-window maximum.
 def pt_flag(cs2, threshold=0.05, lo=1.5, hi=6.0):
     from eos_common import NB_OVER_N0_GRID as g
     wp = np.where((g >= lo) & (g <= hi))[0]

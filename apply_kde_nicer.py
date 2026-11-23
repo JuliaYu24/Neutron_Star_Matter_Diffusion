@@ -7,7 +7,7 @@ Re-reweight a saved EOS posterior with the tier-2 NICER KDE
 likelihood for J0740 and J0437, while keeping J0030 on the
 existing summary-Gaussian path.
 
-This script does NOT re-run TOV: it relies on the cached (N,
+This script does not re-run TOV: it relies on the cached (N,
 n_central) M / R / Lambda arrays in
 out["reweighting"] from a previous run of run_sampling.py.
 The GW, M_max, and (if present) pQCD log-L arrays are also reused
@@ -18,7 +18,7 @@ Edit the configuration blocks below and run from the project root:
     python apply_kde_nicer.py
 
 Output:
-    NEW_PT (default analysis/res_finale_baseline/eos_EFT_posterior_kdenicer.pt) with:
+    NEW_PT (default posteriors/posterior_baseline.pt) with:
       reweighting["log_L_nicer"]          combined NICER log-L
                                           (summary J0030 + KDE J0740/J0437)
       reweighting["log_L_nicer_summary"]  summary-only contribution
@@ -30,15 +30,14 @@ Output:
       reweighting["ESS_nicer_summary"]    summary-only ESS
       reweighting["ESS_nicer_kde"]        KDE-only ESS
       reweighting["clamp_counts"]         per-pulsar -1e6 floor counts
-                                          (under the new mixed setup)
+                                          (with the pulsar list of this run)
       weighted_mean / weighted_std / weighted_q16 / weighted_q84
                                           re-derived from new weights
       M / R / Lambda / log_L_gw / log_L_mmax / log_L_pqcd / pqcd_*
-                                          PASS-THROUGH from OLD_PT
+                                          taken over from OLD_PT unchanged
 
-The script prints a per-term ESS comparison vs. the original .pt so
-the user can see how the KDE path affects each individual data
-constraint.
+The script prints a per-term ESS comparison with OLD_PT, which shows
+how the KDE path affects each individual data constraint.
 """
 from __future__ import annotations
 
@@ -68,7 +67,7 @@ from eos_sampling.astro_configs import (NICER_PULSARS_SUMMARY,
                                         NICER_PULSARS_KDE,
                                         NICER_PULSARS_KDE_MILLER)
 
-OLD_PT = "analysis/res_finale_baseline/eos_EFT_posterior_L500.pt"
+OLD_PT = "priors/eos_EFT_posterior_L500.pt"
 
 # Which J0437 NICER analysis feeds the KDE likelihood.  Both variants
 # reuse the SAME cached M/R/Lambda and GW/M_max/pQCD log-L from OLD_PT
@@ -90,29 +89,39 @@ J0437_ANALYSIS = "choudhury"      # "summary", "choudhury" or "miller"
 
 if J0437_ANALYSIS == "summary":
     NICER_PULSARS = NICER_PULSARS_SUMMARY
-    NEW_PT = "analysis/res_finale_baseline/eos_EFT_posterior_L500_check.pt"
+    NEW_PT = "priors/eos_EFT_posterior_L500_check.pt"
 elif J0437_ANALYSIS == "choudhury":
     NICER_PULSARS = NICER_PULSARS_KDE
-    NEW_PT = "analysis/res_finale_baseline/eos_EFT_posterior_kdenicer.pt"
+    NEW_PT = "posteriors/posterior_baseline.pt"
 elif J0437_ANALYSIS == "miller":
     NICER_PULSARS = NICER_PULSARS_KDE_MILLER
-    NEW_PT = "analysis/res_finale_baseline/eos_EFT_posterior_kdenicer_miller.pt"
+    NEW_PT = "posteriors/posterior_J0437_miller.pt"
 else:
     raise ValueError(f"unknown J0437_ANALYSIS: {J0437_ANALYSIS!r} "
                      f"(expected 'summary', 'choudhury' or 'miller')")
 
-def main():
-    if not os.path.exists(OLD_PT):
+def main(old_pt=None, new_pt=None, nicer_pulsars=None, j0437_analysis=None):
+    """Re-reweight old_pt with the NICER pulsars nicer_pulsars and write new_pt.
+
+    Arguments left at None take the values of the CONFIG block above
+    (OLD_PT, NEW_PT, NICER_PULSARS, J0437_ANALYSIS); j0437_analysis only
+    decides whether the summary-mode consistency check runs.
+    """
+    old_pt = OLD_PT if old_pt is None else old_pt
+    new_pt = NEW_PT if new_pt is None else new_pt
+    nicer_pulsars = NICER_PULSARS if nicer_pulsars is None else nicer_pulsars
+    j0437_analysis = J0437_ANALYSIS if j0437_analysis is None else j0437_analysis
+    if not os.path.exists(old_pt):
         raise FileNotFoundError(
-            f"OLD_PT={OLD_PT!r} not found.  Run run_sampling.py "
+            f"OLD_PT={old_pt!r} not found.  Run run_sampling.py "
             f"first to produce a baseline .pt.")
 
     print("=" * 64)
-    print(f"  apply_kde_nicer: {OLD_PT}")
-    print(f"             ->   {NEW_PT}")
+    print(f"  apply_kde_nicer: {old_pt}")
+    print(f"             ->   {new_pt}")
     print("=" * 64)
 
-    out = torch.load(OLD_PT, map_location="cpu", weights_only=False)
+    out = torch.load(old_pt, map_location="cpu", weights_only=False)
     r   = out["reweighting"]
 
     old_version = r.get("likelihood_version", 1)
@@ -121,25 +130,17 @@ def main():
           + ("   [match]" if old_version == LIKELIHOOD_VERSION else ""))
     if old_version != LIKELIHOOD_VERSION:
         sys.exit(
-            f"\n  {OLD_PT}\n"
+            f"\n  {old_pt}\n"
             f"  carries likelihood_version {old_version}; this code is at "
-            f"{LIKELIHOOD_VERSION}.  REFUSING to re-reweight it.\n"
+            f"{LIKELIHOOD_VERSION}, so the file is not re-reweighted.\n"
             f"\n"
             f"  This script only recomputes the NICER term.  Everything "
             f"else -- M, R, Lambda and the log-L terms formed from them -- "
-            f"is carried through from OLD_PT verbatim.  So it can migrate a "
-            f"file across a change to the NICER LIKELIHOOD FORM, but not "
-            f"across a change to the TOV ARRAYS THEMSELVES, and version 3 "
-            f"contains both: the KDE prior divide-out and the mass-prior "
-            f"normalisation are recomputable here, the SLy crust and the "
-            f"truncation policy are not.\n"
-            f"\n"
-            f"  Version 2 is the dangerous case specifically.  The crust "
-            f"landed BEFORE the version bump, so a version-2 file may be "
-            f"crusted or crustless with nothing in it to say which, and "
-            f"re-stamping it as {LIKELIHOOD_VERSION} would let a crustless "
-            f"cache (R(1.4) low by ~0.75-1.1 km, Lambda(1.4) low by ~60%) "
-            f"through every downstream guard.\n"
+            f"is taken over from OLD_PT unchanged.  A file of another "
+            f"likelihood version can differ in those arrays as well "
+            f"(version 3 includes the SLy crust and the truncation policy), "
+            f"which this script cannot recompute; without the crust, "
+            f"R(1.4) is low by ~0.75-1.1 km and Lambda(1.4) by ~60%.\n"
             f"\n"
             f"  Re-run run_sampling.py to regenerate the baseline, "
             f"then run this script on it.")
@@ -161,7 +162,7 @@ def main():
     # --- Build KDE objects once (parent-process cache) ---
     print("\n  preparing pulsars...")
     t0 = time.time()
-    prepared = prepare_nicer_kde_pulsars(NICER_PULSARS, verbose=True)
+    prepared = prepare_nicer_kde_pulsars(nicer_pulsars, verbose=True)
     summary_pulsars = [p for p in prepared
                        if p.get("mode", "summary_gaussian") == "summary_gaussian"]
     kde_pulsars     = [p for p in prepared
@@ -354,10 +355,10 @@ def main():
     out_new["weighted_std"]   = weighted_std
     out_new["weighted_q16"]   = weighted_q16
     out_new["weighted_q84"]   = weighted_q84
-    out_new["nicer_pulsars_kdenicer"] = NICER_PULSARS
+    out_new["nicer_pulsars_kdenicer"] = nicer_pulsars
 
     # --- summary mode: consistency check against OLD_PT ---
-    if J0437_ANALYSIS == "summary" and "log_L_nicer" in r:
+    if j0437_analysis == "summary" and "log_L_nicer" in r:
         old_nicer = np.asarray(r["log_L_nicer"], dtype=np.float64)
         finite    = np.isfinite(old_nicer) & np.isfinite(log_L_nicer)
         if finite.any():
@@ -374,11 +375,11 @@ def main():
                       "version but different numbers.  The cache path "
                       "and importance_weights() have drifted apart.")
 
-    out_dir = os.path.dirname(NEW_PT)
+    out_dir = os.path.dirname(new_pt)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
-    torch.save(out_new, NEW_PT)
-    print(f"\n  results saved to {NEW_PT}")
+    torch.save(out_new, new_pt)
+    print(f"\n  results saved to {new_pt}")
 
     # --- Per-term ESS comparison vs OLD_PT ---
     print("\n" + "=" * 64)
@@ -404,12 +405,11 @@ def main():
     if pqcd_present:
         _line("ESS_pqcd",        r.get("ESS_pqcd"),            ESS_pqcd)
 
-    # NICER clamp report under the new mixed setup
+    # NICER clamp report for the pulsar list of this run
     if clamp_counts:
         total_clamp = sum(clamp_counts.values())
         if total_clamp > 0:
-            print("\n  pulsar clamp summary (samples hitting -1e6 floor "
-                  "under the NEW mixed setup):")
+            print("\n  pulsar clamp summary (samples hitting the -1e6 floor):")
             for pname, cnt in clamp_counts.items():
                 pct = 100.0 * cnt / N
                 marker = ("   <-- effectively uninformative"

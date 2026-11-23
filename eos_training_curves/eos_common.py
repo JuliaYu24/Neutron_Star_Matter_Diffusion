@@ -6,7 +6,7 @@ import numpy as np
 from scipy.integrate import solve_ivp
 from scipy.interpolate import interp1d
 
-n0 = 0.16              # nuclear saturation density [fm^-2]
+n0 = 0.16              # nuclear saturation density [fm^-3]
 mN = 939.0             # average nucleon mass [MeV]
 m0_g = 1.66054e-24     # atomic mass unit [g]
 c_cgs = 2.99792458e10  # speed of light [cm/s]

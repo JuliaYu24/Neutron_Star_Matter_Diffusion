@@ -6,7 +6,7 @@ driver) and apply_kde_nicer.py (the tier-2 KDE re-reweighting driver)
 import their NICER pulsar lists from this module, so a single edit
 here propagates to both workflows.
 
-Two pre-assembled lists are exported:
+Three pre-assembled lists are exported:
 
   NICER_PULSARS_SUMMARY
       All three pulsars in summary-Gaussian mode.  Use this for the
@@ -23,6 +23,12 @@ Two pre-assembled lists are exported:
       the published priors and re-add of the radio mass measurement
       as an independent Gaussian likelihood.  Use this with
       apply_kde_nicer.py.
+
+  NICER_PULSARS_KDE_MILLER
+      As NICER_PULSARS_KDE, with the Miller+25 analysis of J0437
+      (J0437_KDE_MILLER) in place of Choudhury+24.  Robustness
+      variant, selected in apply_kde_nicer.py with
+      J0437_ANALYSIS = "miller".
 
 Switching which J0030 analysis to use (Miller+19, Riley+19,
 Vinciguerra+24 ST+PDT or PDT-U) is a one-line edit to J0030_SUMMARY
@@ -60,10 +66,10 @@ J0030_SUMMARY = {
 # the posterior, not the published median + asymmetric CI -- the
 # Gaussian summary represents the former, and using empirical
 # moments gives the cleanest A/B against the KDE built on the same
-# samples.  Previous baseline used Miller+21 (M=2.08, sigM=0.07,
-# R=13.7, sigR=2.1), which is a different team's analysis on
-# different data; switching to Salmi+24 here makes the
-# summary-vs-KDE comparison about likelihood form, not data.
+# samples.  Taking the same analysis as the KDE (and not, e.g.,
+# Miller+21: M=2.08, sigM=0.07, R=13.7, sigR=2.1, a different team's
+# analysis on different data) makes the summary-vs-KDE comparison
+# about likelihood form, not data.
 J0740_SUMMARY = {
     "name":    "PSR J0740+6620 (Salmi+24, summary)",
     "M_obs":   2.073,  "sigma_M": 0.069,
@@ -83,8 +89,8 @@ J0740_KDE = {
     # Salmi+24 condition on the Fonseca+21 radio mass, 2.08 +/- 0.07.
     "mass_prior":       {"type": "gaussian", "M": 2.08, "sigma": 0.07},
     # X-PSI radius prior: flat in R_eq between 3 r_g(1 Msun) = 4.43 km and
-    # 16 km, then modified by the compactness condition R_pol/r_g(M) > 3.
-    # NOT [2GM/c^2, 16 km] -- that was never anyone's prior.
+    # 16 km, then modified by the compactness condition R_pol/r_g(M) > 3
+    # (it is not flat on [2GM/c^2, 16 km]).
     "radius_prior":     {"type": "uniform_km", "lo": 4.43, "hi": 16.0,
                          "compactness_lo": 3.0},
     "mass_likelihood":  {"type": "gaussian", "M": 2.08, "sigma": 0.07},
@@ -131,18 +137,16 @@ J0437_KDE = {
 # Second, independent NICER analysis of J0437: Miller, Dittmann, Holt,
 # Lamb et al. 2026 (ApJL 1000, L48; arXiv:2512.08790).  Favored-model
 # M-R posterior on Zenodo 10.5281/zenodo.17833896 (J0437_NICER_RM.txt:
-# col1=R, col2=M, col3=weight).  That file is WEIGHTED, unlike the
-# equal-weight Choudhury file, so it must first be resampled to equal
-# weight (weight column dropped) before the KDE loader -- which ignores
-# weights -- reads it.  The path/columns below assume the resampled
-# equal-weight file saved as (M, R); adjust if you saved it differently.
+# col1=R, col2=M, col3=weight).  That file is weighted, unlike the
+# equal-weight Choudhury file; the KDE loader reads the weight column
+# (weights_column below), so the file is used as released.
 #
-# NOTE: this posterior is BIMODAL.  The KDE captures both modes; if
-# Scott's-rule bandwidth visibly merges them, drop bandwidth_factor to
-# ~0.6-0.8 and recheck.  Priors carry over from J0437_KDE: same Reardon+24
-# radio mass (mass_prior == mass_likelihood cancels), uniform radius prior
-# (a constant in the relative weights), so the values below need not match
-# Miller's ranges exactly.
+# This posterior is bimodal.  The KDE captures both modes; if the
+# Scott's-rule bandwidth visibly merges them, lower bandwidth_factor to
+# ~0.6-0.8 and recheck.  The radio mass is the same Reardon+24 measurement
+# as in J0437_KDE (mass_prior == mass_likelihood cancels); the radius
+# prior differs from that of the Amsterdam analyses (see radius_prior
+# below).
 J0437_KDE_MILLER = {
     "name":             "PSR J0437-4715 (Miller+25, KDE)",
     "mode":             "kde",

@@ -5,7 +5,6 @@ Add a heavy maximum-mass constraint (e.g. PSR J0952-0607, 2.35 +/- 0.17 Msun)
 to an EXISTING posterior by post-hoc importance reweighting -- NO new diffusion
 sampling, NO new TOV solves, NO pQCD recomputation.
 
----------------------------
 The astro+pQCD layer is self-normalised importance reweighting on a fixed set
 of chi-EFT-inpainted samples.  Each sample's maximum mass M_max is already
 cached in the results file.  Adding an independent heavy-mass likelihood is one
@@ -13,7 +12,7 @@ extra multiplicative factor on the existing weights:
 
         w_new_n   proportional to   w_old_n * L_Mmax( M_max^(n) )
 
-So the "new run" is seconds of NumPy on cached arrays.  Runs on a laptop.
+The script therefore only operates on cached arrays and runs in seconds.
 
 What it does
 ------------
@@ -52,8 +51,8 @@ from eos_sampling.reweighting import (
 # ----------------------------------------------------------------------
 # CONFIG  --  edit these
 # ----------------------------------------------------------------------
-IN_PATH  = "analysis/res_finale_baseline/eos_EFT_posterior_kdenicer.pt"   # existing posterior (input)
-OUT_PATH = "analysis/res_finale_baseline/eos_EFT_posterior_J0952.pt"           # new file to write (output)
+IN_PATH  = "posteriors/posterior_baseline.pt"      # existing posterior (input)
+OUT_PATH = "posteriors/posterior_plus_J0952.pt"    # new file to write (output)
 
 LIKELIHOOD_VERSION_EXPECTED = 3
 
@@ -210,9 +209,9 @@ def main():
         fiducial_preview(out, w_old, w_new)
 
     # ---- re-derive the weighted summary curves ----
-    # These top-level keys are what the band plots read; updating
-    # rw["weights"] without them would ship a pre-constraint band next
-    # to post-constraint tables.
+    # These top-level keys are what the band plots read; if only
+    # rw["weights"] were updated, the bands would be those before the
+    # constraint and the tables those after it.
     samples_phys = out.get("samples_phys", None)
     if samples_phys is None:
         sys.exit("input .pt does not contain 'samples_phys'; the weighted "
@@ -231,7 +230,7 @@ def main():
     # ---- write NEW .pt (original on disk untouched) ----
     rw["weights"]       = w_new          # the field the diagnostic notebook reads
     rw["weights_preJ"]  = w_old          # keep old weights for traceability
-    rw["ESS"]           = ess_new        # keep the notebook's ESS printout honest
+    rw["ESS"]           = ess_new        # ESS of the new weights (printed by the notebook)
     rw["log_weights_preJ"] = logw_old
     rw["log_weights"]      = logw
     rw["log_L_exact"]      = logw

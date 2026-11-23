@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Driver for the VALIDATION families (classes 11-13), living in
-HPC/eos_class_validation_curves/ and reusing the machinery of
-HPC/eos_training_curves/generate_curves.py (generation loop, diagnostics
-plot, combine utilities) plus eos_common / sampling_utils -- nothing is
-duplicated, so the two directories cannot drift.
+Driver for the validation families (classes 11-13), living in
+eos_class_validation_curves/ and reusing the machinery of
+eos_training_curves/generate_curves.py (generation loop, diagnostics
+plot, combine utilities) plus eos_common / sampling_utils, so nothing is
+duplicated between the two directories.
 
-Usage (mirrors the original driver):
+Usage (as for eos_training_curves/generate_curves.py):
 
     python generate_validation_curves.py --cls 11 --n_samples 60000 --seed 42
     python generate_validation_curves.py --cls 12 --n_samples 60000 --seed 42
@@ -24,7 +24,7 @@ Classes:
     11  Gaussian-process sound speed        (class11_gp_cs2.py)
     12  piecewise-linear sound speed        (class12_pwlinear_cs2.py)
     13  nuclear empirical meta-model        (class13_metamodel.py)
-Classes 1-10 are generated, as before, with
+Classes 1-10 are generated with
 eos_training_curves/generate_curves.py.
 """
 

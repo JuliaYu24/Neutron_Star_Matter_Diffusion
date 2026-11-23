@@ -19,9 +19,9 @@ from eos_sampling.reweighting import (
 )
 
 
-IN_PT  = "analysis/res_finale_baseline/eos_EFT_posterior_kdenicer.pt"
+IN_PT  = "posteriors/posterior_baseline.pt"
 
-OUT_PT = "analysis/res_finale_baseline/eos_EFT_mc_error.pt"
+OUT_PT = "posteriors/eos_EFT_mc_error.pt"
 
 LIKELIHOOD_VERSION_EXPECTED = 3
 
@@ -185,7 +185,7 @@ def main():
         print("  WARNING: the weight distribution is concentrated.")
         print("  The bootstrap/jackknife MC bars assume no single sample")
         print("  dominates (finite weight variance).  With this ESS the")
-        print("  bars are usable but the honest fix for a small ESS is")
+        print("  bars are usable, but the remedy for a small ESS is")
         print("  MORE SAMPLES or a better-aligned proposal, not a fancier")
         print("  estimator.  Treat the MC numbers below as indicative.")
         print("  --------------------------------------------------------")

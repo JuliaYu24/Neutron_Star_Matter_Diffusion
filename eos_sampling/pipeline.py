@@ -15,11 +15,9 @@ Pipeline:
     -> importance_weights (SciPy adaptive RK45, parallelized, + pQCD)
     -> save .pt
 
-NO PLOTTING IS DONE HERE.  The .pt file produced by this orchestrator
-contains everything needed for plotting and analysis.
-Open notebook_diagnostics_kde.ipynb to render the EOS reconstruction figure
-plus the nested-posterior and prior-vs-posterior bands (via
-eos_sampling.plotting).
+No plotting is done here.  The .pt file produced by this orchestrator
+contains everything needed for plotting and analysis; both are done in
+analysis/notebook_diagnostics_kde.ipynb.
 """
 
 import os
@@ -38,6 +36,7 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
                  checkpoint_path="checkpoints/eos_ddpm_best.pt",
                  n_samples=200, batch_size=20, seed=None,
                  enforce_causality=True, cs2_bounds=(0.0, 1.0),
+                 cs2_tolerance=0.015, cs2_floor=1.0e-3,
                  astro_config=None, reweighting_config=None,
                  pqcd_config=None, reuse_raw=False,
                  save_prefix="eos_EFT_posterior"):
@@ -55,6 +54,15 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
     cs2_sigma           : (K,) independent errors, or None
     cs2_cov             : (K, K) correlated covariance, or None.
                           If given, overrides cs2_sigma.
+    cs2_tolerance       : tolerance of the causality filter.  A draw is
+                          kept if cs2_bounds[0] - cs2_tolerance <= c_s^2
+                          <= cs2_bounds[1] + cs2_tolerance everywhere;
+                          a kept draw with values outside cs2_bounds is
+                          clipped to [cs2_floor, cs2_bounds[1]], all
+                          others stay as drawn.  0 gives the strict
+                          filter.  See postprocess.filter_causal.
+    cs2_floor           : value given to clipped points at the lower
+                          bound.
     reweighting_config  : dict (rtol, atol, verbose, n_jobs, ...)
     pqcd_config         : dict or None.  Komoltsev+2024 marginalized
                           pQCD config (see eos_sampling.pqcd).
@@ -80,6 +88,10 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
         weighted_q84    : (L,) 84th posterior quantile
         n_drawn         : N before causality filter
         n_post_filter   : N after causality filter
+        cs2_clipped     : (n_post_filter,) bool, True for the kept draws
+                          that were clipped by the filter; the others
+                          are the draws the strict filter keeps
+        cs2_tolerance, cs2_floor : the filter settings used
     """
     print("=" * 60)
     print("  EOS Sampling pipeline")
@@ -126,8 +138,10 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
         raise ValueError(
             "astro_config must carry explicit 'eps_ref' and 'P_ref' "
             "(MeV/fm^3 at the first grid point).  Load them from the "
-            "chEFT reference-point .npz before calling run_sampling -- "
-            "failing here, before any sampling cost is paid, on purpose.")
+            "chEFT reference-point files (analysis/chEFT/"
+            "cs2_BETAEQ_Lambda-500_refpoint_mean.npy, see run_sampling.py) "
+            "before calling run_sampling "
+            "(checked here, before any sampling cost is paid).")
     _ref_src = astro_config.get("ref_source", "")
     print(f"  Reference point: eps_ref = {astro_config['eps_ref']:.4f}, "
           f"P_ref = {astro_config['P_ref']:.4f} MeV/fm^3"
@@ -137,10 +151,10 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
     raw_path = f"{save_prefix}_raw.pt"
     if reuse_raw and os.path.exists(raw_path):
         cached = torch.load(raw_path, map_location="cpu", weights_only=False)
-        # The cache holds NORMALISED draws; denormalising them with a
-        # different checkpoint's (mean, std) produces an ensemble that
-        # was never sampled from anything, so the cache identity is
-        # checked in full before a single curve is denormalised.
+        # The cache holds normalised draws; denormalising them with a
+        # different checkpoint's (mean, std) gives curves that no model
+        # produced, so the cache identity is checked in full before any
+        # curve is denormalised.
         _checks = (
             ("mask",       mask,       cached.get("mask")),
             ("x_cond",     x_cond,     cached.get("x_cond")),
@@ -195,11 +209,10 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
                     f"  * If the checkpoint has NOT changed since that file "
                     f"was written, set reuse_raw=\"unverified\" to accept it.\n"
                     f"  * If it has, or you are unsure, delete {raw_path} and "
-                    f"re-sample: reusing draws across a checkpoint change "
-                    f"produces an ensemble that was never sampled from "
-                    f"anything.\n"
+                    f"re-sample: draws reused across a checkpoint change "
+                    f"are not samples of the new model.\n"
                     f"  The _raw.pt this run writes carries the fingerprint, "
-                    f"so this is a one-time decision.")
+                    f"so later runs check it automatically.")
             print(f"  WARNING: accepting an UNVERIFIED cache "
                   f"({', '.join(sorted(set(unverifiable)))} not recorded); "
                   f"you have asserted the checkpoint is unchanged since "
@@ -209,9 +222,9 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
         if samples_norm.shape[0] < n_samples:
             raise SystemExit(
                 f"{raw_path} holds {samples_norm.shape[0]} samples but "
-                f"n_samples={n_samples} was requested.  Silently running on "
-                f"the smaller ensemble is how a cache stops matching its "
-                f"config; delete it or lower n_samples.")
+                f"n_samples={n_samples} was requested.  Running on the "
+                f"smaller ensemble would not match the config; delete it "
+                f"or lower n_samples.")
         if samples_norm.shape[0] > n_samples:
             print(f"  Trimming cache {samples_norm.shape[0]} -> {n_samples}")
             samples_norm = samples_norm[:n_samples]
@@ -261,10 +274,14 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
     n_drawn = samples_phys.shape[0]
 
     if enforce_causality:
-        samples_phys = filter_causal(samples_phys, *cs2_bounds)
+        samples_phys, cs2_clipped = filter_causal(
+            samples_phys, *cs2_bounds,
+            tolerance=cs2_tolerance, floor=cs2_floor, return_clipped=True)
         if samples_phys.shape[0] == 0:
             raise RuntimeError("All samples filtered out by causality cut.")
         mean_curve, std_curve, median_curve, q16, q84 = summarize(samples_phys)
+    else:
+        cs2_clipped = torch.zeros(samples_phys.shape[0], dtype=torch.bool)
 
     n_post_filter = samples_phys.shape[0]
 
@@ -353,6 +370,9 @@ def run_sampling(nB_known, cs2_known, cs2_sigma=None, cs2_cov=None,
         'weighted_q84':  weighted_q84,
         'n_drawn':       n_drawn,
         'n_post_filter': n_post_filter,
+        'cs2_clipped':   cs2_clipped,
+        'cs2_tolerance': float(cs2_tolerance) if enforce_causality else None,
+        'cs2_floor':     float(cs2_floor) if enforce_causality else None,
         'ref_point': {
             'eps_ref': float(astro_config['eps_ref']),
             'P_ref':   float(astro_config['P_ref']),
